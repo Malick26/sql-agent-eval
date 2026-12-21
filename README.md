@@ -2,7 +2,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 5 / 16 done — database, safe SQL tool and schema exploration built and tested. The agent comes at step 6, results at step 9.
+**Status:** Step 6 / 16 done — the agent answers questions end to end on a laptop GPU. Test tasks come at step 7, results at step 9.
 
 ---
 
@@ -27,7 +27,7 @@
 - [x] 3. Reproducible TPC-H database in DuckDB
 - [x] 4. Safe read-only SQL tool
 - [x] 5. Schema exploration tools
-- [ ] 6. Agent v0 + CLI
+- [x] 6. Agent v0 + CLI
 - [ ] 7. 35 frozen test tasks
 - [ ] 8–9. Evaluator, pass^k, confidence intervals, results
 - [ ] 10–16. Error analysis, improvements, model comparison, CI gate, BigQuery, MCP, final report
@@ -37,12 +37,36 @@
 | Part | Choice | Why |
 |---|---|---|
 | Agent framework | OpenAI Agents SDK (Python) | Simple, native tool calling; works with any OpenAI-compatible endpoint |
-| LLM | `qwen3:4b` via **Ollama** (local), `qwen3:8b` for comparison | Free, private, unlimited runs; tool calling supported |
+| LLM | `qwen3:4b-instruct-2507` (Q4) via **Ollama**, on a 4 GB laptop GPU | Free, private, unlimited runs; good tool calling; no slow "thinking" step |
 | Database | DuckDB (local, free) + optional BigQuery adapter | Runs in CI with zero setup; BigQuery shows cloud skills |
 | Data | TPC-H generated inside DuckDB (scale 0.1) | Reproducible, no download, realistic sales schema |
 | SQL safety | `sqlglot` parser + DuckDB sandbox settings | Only `SELECT`, no file access |
 | Tests / CI | `pytest` + GitHub Actions | Regression gate on every pull request |
 | Env / packages | `uv` | Fast, lockfile, reproducible |
+
+## Demo
+
+```text
+$ uv run sql-agent-eval ask "How many orders were placed in 1995?"
+LLM call 1 ... -> list_tables()
+LLM call 2 ... -> describe_table("orders")
+LLM call 3 ... -> distinct_values("orders", "o_orderdate")
+LLM call 4 ... -> run_sql("SELECT COUNT(*) AS order_count FROM orders
+                           WHERE o_orderdate BETWEEN '1995-01-01' AND '1995-12-31'")
+LLM call 5 ... -> submit_answer(status="answered", ...)
+
+answered  22,909 orders were placed in 1995.
+qwen3:4b-instruct-2507-q4_K_M | 38.45 s | 5 LLM calls | 1 SQL runs | tokens in/out 5981/205
+```
+
+How the agent works:
+
+- 6 tools: `list_tables`, `describe_table`, `sample_rows`, `distinct_values`, `run_sql`, `submit_answer`.
+- It must finish with `submit_answer(status, answer, sql)`, where status is `answered`, `cannot_answer` or `refused` → a structured result the evaluator can score.
+- Every run records the SQL queries, LLM calls, tokens and latency.
+- No business definitions in the prompt on purpose (e.g. how "revenue" is computed): the eval will show whether the agent needs them.
+
+> Lesson learned: the default `qwen3:4b` tag is a *thinking* model. It wrote ~500 hidden tokens per call at ~3.5 tokens/s (~20 min per question). The *instruct* version answers the same question in ~40 s.
 
 ## Security: what the SQL tool allows
 
@@ -71,7 +95,7 @@ _Coming at step 9._
 
 ## How to run
 
-Requirements: Windows/macOS/Linux, [uv](https://docs.astral.sh/uv/), and later [Ollama](https://ollama.com/) for the agent.
+Requirements: Windows/macOS/Linux, [uv](https://docs.astral.sh/uv/), [Ollama](https://ollama.com/) for the agent.
 
 ```bash
 git clone https://github.com/<your-username>/sql-agent-eval.git
@@ -81,14 +105,21 @@ uv run sql-agent-eval build-db       # create data/tpch.duckdb (~25 MB, 8 tables
 uv run pytest -q                     # run the tests
 ```
 
-Copy `.env.example` to `.env` to configure the LLM endpoint (used from step 6).
+Then the agent (needs [Ollama](https://ollama.com/) running):
+
+```bash
+ollama pull qwen3:4b-instruct-2507-q4_K_M
+cp .env.example .env                 # LLM endpoint + model name
+uv run sql-agent-eval ask "How many orders were placed in 1995?"
+```
 
 ## Repo map
 
 - `src/sql_agent_eval/db.py` — builds the TPC-H database
 - `src/sql_agent_eval/tools/sql.py` — the safe SQL tool
 - `src/sql_agent_eval/tools/schema.py` — schema tools: `list_tables`, `describe_table`, `sample_rows`, `distinct_values`
+- `src/sql_agent_eval/agent.py` — the agent (OpenAI Agents SDK + local LLM)
 - `src/sql_agent_eval/cli.py` — command line (`uv run sql-agent-eval --help`)
-- `tests/` — unit tests (database, SQL guard, schema tools)
+- `tests/` — unit tests (database, SQL guard, schema tools, agent wiring — no LLM needed)
 - `docs/schema.md` — tables, joins and business definitions
 - `STATE_OF_THE_ART.md` — what research and industry do today

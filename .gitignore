@@ -227,3 +227,6 @@ __marimo__/
 .env
 *.duckdb
 results/raw/
+
+# personal notes, not published
+PLAN.md
