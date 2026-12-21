@@ -95,3 +95,108 @@ def build_gold_cmd(
     empty = [task_id for task_id, n in summary.items() if n == 0]
     if empty:
         console.print(f"[yellow]Gold queries with 0 rows (check them): {empty}[/yellow]")
+
+
+@app.command("eval")
+def eval_cmd(
+    runs: Annotated[int, typer.Option(help="How many times to run each task.")] = 1,
+    limit: Annotated[int | None, typer.Option(help="Only the first N tasks (quick test).")] = None,
+    task: Annotated[
+        list[str] | None, typer.Option(help="Only these task ids (repeat the option).")
+    ] = None,
+    model: Annotated[str | None, typer.Option(help="Override AGENT_MODEL from .env.")] = None,
+    run_id: Annotated[
+        str | None, typer.Option(help="Reuse a run id to resume an interrupted eval.")
+    ] = None,
+    include_holdout: Annotated[
+        bool, typer.Option(help="Also run the holdout tasks (only at the very end!).")
+    ] = False,
+    db: Annotated[Path, typer.Option(help="DuckDB file.")] = DEFAULT_DB_PATH,
+) -> None:
+    """Run the agent on the evaluation tasks, score it, and save results/."""
+    import time
+
+    from sql_agent_eval.agent import ask, model_name_from_env
+    from sql_agent_eval.evaluate import run_eval
+    from sql_agent_eval.tasks import load_tasks
+
+    tasks = [t for t in load_tasks() if include_holdout or not t.holdout]
+    if task:
+        tasks = [t for t in tasks if t.id in set(task)]
+    if limit:
+        tasks = tasks[:limit]
+    if not tasks:
+        console.print("[red]No task selected.[/red]")
+        raise typer.Exit(1)
+
+    model_name = model or model_name_from_env()
+    run_id = run_id or f"{time.strftime('%Y%m%d-%H%M%S')}_{model_name.replace(':', '-')}"
+    console.print(f"Run [bold]{run_id}[/bold]: {len(tasks)} tasks x {runs} run(s)")
+
+    raw_path = run_eval(
+        tasks,
+        ask_fn=ask,
+        run_id=run_id,
+        runs=runs,
+        model_name=model_name,
+        db_path=db,
+        on_progress=lambda line: console.print(line, markup=False),
+    )
+
+    _print_summary(raw_path)
+
+
+def _print_summary(raw_path: Path) -> None:
+    import json
+    import os
+
+    from sql_agent_eval.evaluate import RESULTS_DIR, load_records, summarize
+
+    run_id = raw_path.stem
+    records = load_records(raw_path)
+    summary = summarize(
+        records,
+        price_in_per_m=float(os.getenv("PRICE_IN_PER_M", "0")),
+        price_out_per_m=float(os.getenv("PRICE_OUT_PER_M", "0")),
+    )
+    summary["run_id"] = run_id
+    out = RESULTS_DIR / f"summary_{run_id}.json"
+    out.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    o = summary["overall"]
+    table = Table(title=f"{summary['model']} - {o['passed']}/{o['n']} passed")
+    table.add_column("group")
+    table.add_column("passed", justify="right")
+    table.add_column("success", justify="right")
+    for label, block in [("difficulty", "by_difficulty"), ("category", "by_category")]:
+        for name, r in summary[block].items():
+            table.add_row(f"{label}: {name}", f"{r['passed']}/{r['n']}", f"{r['success_rate']:.0%}")
+    table.add_row("[bold]overall[/bold]", f"{o['passed']}/{o['n']}", f"{o['success_rate']:.0%}")
+    console.print(table)
+    lat = summary["latency_s"]
+    console.print(
+        f"latency p50 {lat['p50']} s, p95 {lat['p95']} s | "
+        f"{summary['llm_calls_per_task']} LLM calls/task | "
+        f"tokens/task in {summary['tokens_per_task']['input']} "
+        f"out {summary['tokens_per_task']['output']} | "
+        f"cost/task ${summary['cost_per_task_usd']}"
+    )
+    console.print(f"failures: {summary['failure_reasons']}")
+    console.print(
+        f"tool-call compliance: {summary['tool_call_compliance']:.0%} "
+        f"(how runs ended: {summary['submit_modes']})"
+    )
+    console.print(f"Saved {raw_path} and {out}")
+
+
+@app.command("rescore")
+def rescore_cmd(
+    run_id: Annotated[str, typer.Argument(help="Run id (file name in results/raw/, no .jsonl).")],
+    db: Annotated[Path, typer.Option(help="DuckDB file.")] = DEFAULT_DB_PATH,
+) -> None:
+    """Re-grade a past run with the current scoring rules, without calling the LLM."""
+    from sql_agent_eval.evaluate import RESULTS_DIR, rescore
+    from sql_agent_eval.tasks import load_tasks
+
+    out = rescore(RESULTS_DIR / "raw" / f"{run_id}.jsonl", load_tasks(), db_path=db)
+    _print_summary(out)

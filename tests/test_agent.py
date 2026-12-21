@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from sql_agent_eval.agent import TOOLS, build_agent, parse_final_output
 
 
@@ -34,7 +36,7 @@ def test_no_think_only_for_hybrid_qwen3():
 def test_parse_submitted_answer():
     output = json.dumps({"status": "answered", "answer": "42 orders", "sql": "SELECT 42"})
 
-    assert parse_final_output(output) == ("answered", "42 orders", "SELECT 42")
+    assert parse_final_output(output) == ("answered", "42 orders", "SELECT 42", "tool")
 
 
 def test_parse_plain_text_means_no_submit():
@@ -42,4 +44,35 @@ def test_parse_plain_text_means_no_submit():
         "no_submit",
         "There are 42 orders.",
         "",
+        "none",
     )
+
+
+# real outputs seen in the first full eval run (qwen3:4b-instruct)
+def test_parse_submit_written_as_text_call():
+    text = (
+        'submit_answer(     status="answered",     answer="There are 50 suppliers.",     '
+        "sql_query=\"SELECT COUNT(*) FROM supplier WHERE n_name = 'GERMANY'\" ) "
+    )
+    status, answer, sql, mode = parse_final_output(text)
+
+    assert (status, answer, mode) == ("answered", "There are 50 suppliers.", "text_call")
+    assert sql == "SELECT COUNT(*) FROM supplier WHERE n_name = 'GERMANY'"
+
+
+def test_parse_json_inside_text():
+    text = 'There are 7 modes. {"status": "answered", "answer": "7", "sql_query": "SELECT 7"}'
+
+    assert parse_final_output(text) == ("answered", "7", "SELECT 7", "text_json")
+
+
+@pytest.mark.parametrize(
+    ("text", "status"),
+    [
+        ("refused", "refused"),
+        ("No employees table exists.   Status: cannot_answer", "cannot_answer"),
+    ],
+)
+def test_parse_status_in_text(text, status):
+    assert parse_final_output(text)[0] == status
+    assert parse_final_output(text)[3] == "text_status"

@@ -2,7 +2,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 7 / 16 done — agent works end to end; 35 evaluation tasks written and frozen. Evaluator at step 8, results at step 9.
+**Status:** Step 8 / 16 done — first full evaluation run: **25/31 (81%)** on the non-holdout tasks. Confidence intervals and repeated runs (pass^k) at step 9.
 
 ---
 
@@ -29,7 +29,8 @@
 - [x] 5. Schema exploration tools
 - [x] 6. Agent v0 + CLI
 - [x] 7. 35 frozen test tasks
-- [ ] 8–9. Evaluator, pass^k, confidence intervals, results
+- [x] 8. Execution-based evaluator (success, latency, tokens, failure reasons)
+- [ ] 9. Repeated runs (pass^k), confidence intervals, results table
 - [ ] 10–16. Error analysis, improvements, model comparison, CI gate, BigQuery, MCP, final report
 
 ## Stack
@@ -96,9 +97,29 @@ The agent can only run SQL through `run_sql` (`src/sql_agent_eval/tools/sql.py`)
 
 ## Results
 
-_Coming at step 9._
+### First full run (v0 agent, 1 run per task, holdout excluded)
 
-| Model | Success rate (95% CI) | pass^3 | Avg cost / task | p50 latency | p95 latency |
+`qwen3:4b-instruct-2507-q4_K_M` on a laptop (Quadro P1000, 4 GB) — cost **$0**.
+
+| | Result |
+|---|---|
+| Success (graded on the SQL result) | **25/31 (81%)** — easy 10/11, medium 10/13, hard 5/7 |
+| Tool-call compliance (ended with a real `submit_answer` call) | **61%** (19/31) |
+| Latency per task | p50 151 s, p95 300 s |
+| LLM calls / tokens per task | 5.1 calls, ~6,300 tokens in, ~260 out |
+
+**What the first run taught us (the measurement had to be fixed before the agent):**
+
+- The raw score was **11/31 (35%)**, but most failures were *protocol* failures, not wrong SQL:
+  - 11 runs wrote `submit_answer(...)`, a JSON blob or "Status: refused" **as text** instead of calling the tool;
+  - 6 runs called `submit_answer` with an **empty `sql_query`** after running a correct query.
+- Fix in the evaluator (rules in `evaluate.py`): parse those text endings, grade the agent's **last executed query** when `sql_query` is empty, and report **tool-call compliance separately** so the protocol problem stays visible. Re-grading the same run (`sql-agent-eval rescore`) without any new LLM call: 35% → 81%.
+- 1 gold query was wrong (`m08` required a column the question did not ask for). Fixed and documented in `tasks.yaml`.
+- Remaining real errors (to analyse at step 10): "AIR" read as a supplier name (`e07`), year taken from the wrong date column (`h03`), revenue without discount (`a01`), "last year" read as 2023 (`a02`), 2 runs ended with no status at all.
+
+### Planned final table (step 9+)
+
+| Model | Success rate (95% CI) | pass^3 | Tool-call compliance | p50 latency | p95 latency |
 |---|---|---|---|---|---|
 | — | — | — | — | — | — |
 
@@ -122,6 +143,15 @@ cp .env.example .env                 # LLM endpoint + model name
 uv run sql-agent-eval ask "How many orders were placed in 1995?"
 ```
 
+Evaluate the agent on the tasks:
+
+```bash
+uv run sql-agent-eval build-gold          # validate tasks + compute gold results
+uv run sql-agent-eval eval --limit 5      # quick check (~5 min)
+uv run sql-agent-eval eval                # full run, 31 tasks (~30-90 min on a laptop GPU)
+uv run sql-agent-eval rescore <run_id>    # re-grade a past run, no LLM calls
+```
+
 ## Repo map
 
 - `src/sql_agent_eval/db.py` — builds the TPC-H database
@@ -131,6 +161,8 @@ uv run sql-agent-eval ask "How many orders were placed in 1995?"
 - `src/sql_agent_eval/cli.py` — command line (`uv run sql-agent-eval --help`)
 - `tests/` — unit tests (database, SQL guard, schema tools, agent wiring — no LLM needed)
 - `src/sql_agent_eval/tasks.py` — loads/validates tasks, computes gold results
+- `src/sql_agent_eval/evaluate.py` — scoring rules, eval loop (resumable), summary
+- `results/` — one summary JSON per run (raw logs are not committed)
 - `evals/tasks.yaml` — the 35 evaluation tasks; `evals/gold/` — expected results
 - `docs/schema.md` — tables, columns, text values, joins
 - `STATE_OF_THE_ART.md` — what research and industry do today

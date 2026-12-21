@@ -1,0 +1,50 @@
+{
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "overall": {
+    "n": 5,
+    "passed": 5,
+    "success_rate": 1.0
+  },
+  "by_category": {
+    "aggregation": {
+      "n": 1,
+      "passed": 1,
+      "success_rate": 1.0
+    },
+    "join": {
+      "n": 1,
+      "passed": 1,
+      "success_rate": 1.0
+    },
+    "lookup": {
+      "n": 2,
+      "passed": 2,
+      "success_rate": 1.0
+    },
+    "topk": {
+      "n": 1,
+      "passed": 1,
+      "success_rate": 1.0
+    }
+  },
+  "by_difficulty": {
+    "easy": {
+      "n": 5,
+      "passed": 5,
+      "success_rate": 1.0
+    }
+  },
+  "failure_reasons": {},
+  "latency_s": {
+    "mean": 75.38,
+    "p50": 92.87,
+    "p95": 107.42
+  },
+  "tokens_per_task": {
+    "input": 5331,
+    "output": 246
+  },
+  "llm_calls_per_task": 4.8,
+  "cost_per_task_usd": 0.0,
+  "run_id": "20261221-213558_qwen3-4b-instruct-2507-q4_K_M"
+}

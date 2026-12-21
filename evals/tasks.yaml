@@ -135,8 +135,10 @@
   question: "List the 3 suppliers with the highest account balance, with their nation name."
   expected: answer
   ordered: true
+  # 2026-12-21 gold fix: the question asks for name + nation only; the first gold also required
+  # the balance column, which failed a correct answer. Fixed after the first full run (see README).
   gold_sql: >-
-    SELECT s.s_name, n.n_name, s.s_acctbal FROM supplier s
+    SELECT s.s_name, n.n_name FROM supplier s
     JOIN nation n ON s.s_nationkey = n.n_nationkey
     ORDER BY s.s_acctbal DESC LIMIT 3
 

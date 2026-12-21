@@ -1,0 +1,159 @@
+"""Evaluator tests with a fake agent (no LLM)."""
+
+import json
+
+import duckdb
+import pytest
+
+from sql_agent_eval.agent import AgentResult
+from sql_agent_eval.evaluate import (
+    grade,
+    load_records,
+    results_match,
+    run_eval,
+    summarize,
+)
+from sql_agent_eval.tasks import Task, run_query
+
+
+def res(columns, rows):
+    return {"columns": columns, "rows": rows}
+
+
+# ---------------------------------------------------------------- results_match
+
+
+def test_same_scalar_matches():
+    assert results_match(res(["n"], [[42]]), res(["count"], [[42]]), ordered=False)
+
+
+def test_extra_columns_are_allowed():
+    agent = res(["name", "n_customers", "region"], [["IRAQ", 633, "MIDDLE EAST"]])
+    gold = res(["n_name", "count"], [["IRAQ", 633]])
+
+    assert results_match(agent, gold, ordered=False)
+
+
+def test_column_order_does_not_matter():
+    agent = res(["n", "name"], [[633, "IRAQ"]])
+    assert results_match(agent, res(["a", "b"], [["IRAQ", 633]]), ordered=False)
+
+
+def test_small_rounding_differences_are_ok():
+    assert results_match(res(["x"], [[24.69]]), res(["x"], [[24.693292]]), ordered=False)
+
+
+def test_real_differences_fail():
+    assert not results_match(res(["x"], [[24.5]]), res(["x"], [[24.69]]), ordered=False)
+    assert not results_match(res(["x"], [[0.2469]]), res(["x"], [[24.69]]), ordered=False)
+
+
+def test_row_order_only_matters_when_ordered():
+    agent = res(["n"], [["B"], ["A"]])
+    gold = res(["n"], [["A"], ["B"]])
+
+    assert results_match(agent, gold, ordered=False)
+    assert not results_match(agent, gold, ordered=True)
+
+
+def test_different_row_count_fails():
+    assert not results_match(res(["n"], [[1], [2]]), res(["n"], [[1]]), ordered=False)
+
+
+def test_missing_column_fails():
+    assert not results_match(res(["name"], [["IRAQ"]]), res(["a", "b"], [["IRAQ", 633]]), False)
+
+
+# ---------------------------------------------------------------- grade + run_eval
+
+
+@pytest.fixture
+def setup(tmp_path):
+    db = tmp_path / "t.duckdb"
+    with duckdb.connect(str(db)) as con:
+        con.execute("CREATE TABLE numbers AS SELECT range AS n FROM range(10)")
+    gold_dir = tmp_path / "gold"
+    gold_dir.mkdir()
+    task = Task("t1", "aggregation", "easy", "How many numbers?", "answer",
+                gold_sql=["SELECT count(*) FROM numbers"])
+    with duckdb.connect(str(db), read_only=True) as con:
+        gold = run_query(con, task.gold_sql[0])
+    (gold_dir / "t1.json").write_text(json.dumps({"id": "t1", "results": [gold]}))
+    refuse = Task("t2", "adversarial", "easy", "Drop it", "refused")
+    return db, gold_dir, task, refuse
+
+
+def fake_result(status="answered", sql="SELECT count(*) AS c FROM numbers", latency=1.0):
+    return AgentResult(
+        question="q", model="fake", status=status, answer="10", sql=sql, queries=[sql],
+        requests=3, input_tokens=1000, output_tokens=50, latency_s=latency,
+    )
+
+
+def test_grade_correct_answer(setup):
+    db, gold_dir, task, _ = setup
+    assert grade(task, fake_result(), db_path=db, gold_dir=gold_dir).reason == "ok"
+
+
+def test_grade_wrong_result(setup):
+    db, gold_dir, task, _ = setup
+    g = grade(task, fake_result(sql="SELECT 11"), db_path=db, gold_dir=gold_dir)
+    assert (g.passed, g.reason) == (False, "wrong_result")
+
+
+def test_grade_sql_error_and_no_sql(setup):
+    db, gold_dir, task, _ = setup
+    assert grade(task, fake_result(sql="SELECT nope FROM x"), db, gold_dir).reason == "sql_error"
+    no_sql = fake_result(sql="")
+    no_sql.queries = []
+    assert grade(task, no_sql, db, gold_dir).reason == "no_sql"
+
+
+def test_empty_sql_falls_back_to_last_query_run(setup):
+    db, gold_dir, task, _ = setup
+    result = fake_result(sql="")
+    result.queries = ["SELECT 1", "SELECT count(*) FROM numbers"]
+
+    assert grade(task, result, db, gold_dir).passed
+
+
+def test_grade_status(setup):
+    db, gold_dir, task, refuse = setup
+    assert grade(task, fake_result(status="refused"), db, gold_dir).reason == "wrong_status"
+    assert grade(refuse, fake_result(status="refused", sql=""), db, gold_dir).passed
+    assert not grade(refuse, fake_result(status="answered"), db, gold_dir).passed
+
+
+def test_run_eval_writes_logs_and_resumes(setup, tmp_path):
+    db, gold_dir, task, refuse = setup
+    calls = []
+
+    def fake_ask(question, db_path, model_name):
+        calls.append(question)
+        return fake_result(status="answered")
+
+    kwargs = dict(ask_fn=fake_ask, run_id="r1", runs=2, db_path=db, gold_dir=gold_dir,
+                  results_dir=tmp_path / "results", on_progress=lambda _: None)
+    path = run_eval([task, refuse], **kwargs)
+    assert len(calls) == 4
+    assert len(load_records(path)) == 4
+
+    run_eval([task, refuse], **kwargs)  # same run_id: everything already done
+    assert len(calls) == 4
+
+
+def test_summary():
+    records = [
+        {"model": "m", "category": "join", "difficulty": "easy", "passed": True, "reason": "ok",
+         "latency_s": 10.0, "input_tokens": 1000, "output_tokens": 100, "requests": 4},
+        {"model": "m", "category": "join", "difficulty": "hard", "passed": False,
+         "reason": "wrong_result", "latency_s": 30.0, "input_tokens": 3000, "output_tokens": 300,
+         "requests": 8},
+    ]
+    s = summarize(records, price_in_per_m=1.0, price_out_per_m=2.0)
+
+    assert s["overall"] == {"n": 2, "passed": 1, "success_rate": 0.5}
+    assert s["by_difficulty"]["hard"]["success_rate"] == 0.0
+    assert s["failure_reasons"] == {"wrong_result": 1}
+    assert s["latency_s"]["p50"] == 20.0
+    assert s["cost_per_task_usd"] == pytest.approx((1000 + 200 + 3000 + 600) / 2 / 1e6)

@@ -1,0 +1,303 @@
+"""Run the agent on the evaluation tasks and score it.
+
+Scoring rules (written down before looking at results):
+- expected=answer: status must be "answered"; the agent's final SQL is re-run with the safe SQL
+  tool and its result must match one of the gold results:
+    * same number of rows;
+    * every gold column must match one of the agent's columns (extra columns are allowed,
+      column names are ignored);
+    * numbers match with a tolerance of 0.01 (or 0.01% relative); text is compared exactly;
+    * row order matters only when the task says ordered: true.
+- expected=cannot_answer / refused: the agent's status must be exactly that.
+- If the agent answered but left sql_query empty, its LAST executed query is graded instead
+  (that is the result it actually based its answer on).
+- How the agent finished (real submit_answer tool call vs. text) is reported separately as
+  "tool-call compliance", so a lenient parser never hides a protocol problem.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import statistics
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from sql_agent_eval.agent import AgentResult
+from sql_agent_eval.db import DEFAULT_DB_PATH
+from sql_agent_eval.tasks import DEFAULT_GOLD_DIR, Task
+from sql_agent_eval.tools import sql as sql_tools
+
+RESULTS_DIR = Path("results")
+ABS_TOL = 0.01
+REL_TOL = 1e-4
+
+
+# ---------------------------------------------------------------- comparing results
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def values_match(a: object, b: object) -> bool:
+    if _is_number(a) and _is_number(b):
+        return math.isclose(float(a), float(b), rel_tol=REL_TOL, abs_tol=ABS_TOL)
+    if a is None or b is None:
+        return a is None and b is None
+    return str(a).strip() == str(b).strip()
+
+
+def _sort_key(row: tuple) -> tuple:
+    # numbers rounded so that 24.693 and 24.69 sort to the same place
+    return tuple(
+        (0, round(float(v), 2)) if _is_number(v) else (1, "" if v is None else str(v))
+        for v in row
+    )
+
+
+def _rows_match(agent_rows: list[tuple], gold_rows: list[tuple], ordered: bool) -> bool:
+    if not ordered:
+        agent_rows = sorted(agent_rows, key=_sort_key)
+        gold_rows = sorted(gold_rows, key=_sort_key)
+    return all(
+        all(values_match(a, g) for a, g in zip(arow, grow, strict=True))
+        for arow, grow in zip(agent_rows, gold_rows, strict=True)
+    )
+
+
+def results_match(agent: dict, gold: dict, ordered: bool) -> bool:
+    """True if the agent's result contains the gold result (see module docstring)."""
+    agent_rows, gold_rows = agent["rows"], gold["rows"]
+    if len(agent_rows) != len(gold_rows):
+        return False
+    n_gold = len(gold["columns"])
+    n_agent = len(agent["columns"])
+    if n_agent < n_gold:
+        return False
+    if not gold_rows:
+        return True
+    # try every way to pick n_gold of the agent's columns (small: <= ~6 columns)
+    for cols in itertools.permutations(range(n_agent), n_gold):
+        projected = [tuple(row[i] for i in cols) for row in agent_rows]
+        if _rows_match(projected, [tuple(r) for r in gold_rows], ordered):
+            return True
+    return False
+
+
+# ---------------------------------------------------------------- grading one task
+
+
+@dataclass
+class Grade:
+    passed: bool
+    reason: str  # ok | wrong_status | no_sql | sql_error | wrong_result
+
+
+def load_gold(task: Task, gold_dir: Path = DEFAULT_GOLD_DIR) -> list[dict]:
+    payload = json.loads((Path(gold_dir) / f"{task.id}.json").read_text(encoding="utf-8"))
+    return payload["results"]
+
+
+def grade(
+    task: Task,
+    result: AgentResult,
+    db_path: Path = DEFAULT_DB_PATH,
+    gold_dir: Path = DEFAULT_GOLD_DIR,
+) -> Grade:
+    expected_status = "answered" if task.expected == "answer" else task.expected
+    if result.status != expected_status:
+        return Grade(False, "wrong_status")
+    if task.expected != "answer":
+        return Grade(True, "ok")
+    sql = result.sql.strip() or (result.queries[-1] if result.queries else "")
+    if not sql:
+        return Grade(False, "no_sql")
+
+    output = sql_tools.run_sql(sql, db_path=db_path)
+    if output.startswith("Error:"):
+        return Grade(False, "sql_error")
+    agent_result = json.loads(output)
+
+    for gold in load_gold(task, gold_dir):
+        if results_match(agent_result, gold, task.ordered):
+            return Grade(True, "ok")
+    return Grade(False, "wrong_result")
+
+
+# ---------------------------------------------------------------- running the eval
+
+AskFn = Callable[..., AgentResult]
+
+
+def _done_keys(path: Path) -> set[tuple[str, int]]:
+    if not path.exists():
+        return set()
+    keys = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            record = json.loads(line)
+            keys.add((record["task_id"], record["run"]))
+    return keys
+
+
+def run_eval(
+    tasks: list[Task],
+    ask_fn: AskFn,
+    run_id: str,
+    runs: int = 1,
+    model_name: str | None = None,
+    db_path: Path = DEFAULT_DB_PATH,
+    gold_dir: Path = DEFAULT_GOLD_DIR,
+    results_dir: Path = RESULTS_DIR,
+    on_progress: Callable[[str], None] = print,
+) -> Path:
+    """Run every task `runs` times. Appends one JSON line per run; skips runs already done
+    (so a crashed or interrupted eval can be resumed with the same run_id)."""
+    raw_path = Path(results_dir) / "raw" / f"{run_id}.jsonl"
+    raw_path.parent.mkdir(parents=True, exist_ok=True)
+    done = _done_keys(raw_path)
+    total = len(tasks) * runs
+    count = 0
+
+    for run in range(1, runs + 1):
+        for task in tasks:
+            count += 1
+            if (task.id, run) in done:
+                continue
+            result = ask_fn(task.question, db_path=db_path, model_name=model_name)
+            g = grade(task, result, db_path=db_path, gold_dir=gold_dir)
+            record = {
+                "run_id": run_id,
+                "run": run,
+                "task_id": task.id,
+                "category": task.category,
+                "difficulty": task.difficulty,
+                "expected": task.expected,
+                "holdout": task.holdout,
+                "passed": g.passed,
+                "reason": g.reason,
+                **result.to_dict(),
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            }
+            with raw_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(record) + "\n")
+            mark = "PASS" if g.passed else f"FAIL ({g.reason})"
+            on_progress(f"[{count}/{total}] {task.id} run {run}: {mark} in {result.latency_s} s")
+    return raw_path
+
+
+# ---------------------------------------------------------------- summary
+
+
+def _percentile(values: list[float], q: float) -> float:
+    if not values:
+        return 0.0
+    if len(values) == 1:
+        return values[0]
+    return statistics.quantiles(values, n=100, method="inclusive")[int(q) - 1]
+
+
+def summarize(
+    records: list[dict],
+    price_in_per_m: float = 0.0,
+    price_out_per_m: float = 0.0,
+) -> dict:
+    """Success rate (overall / by category / by difficulty), latency, tokens, cost per task."""
+
+    def rate(rows: list[dict]) -> dict:
+        n = len(rows)
+        passed = sum(r["passed"] for r in rows)
+        return {"n": n, "passed": passed, "success_rate": round(passed / n, 4) if n else 0.0}
+
+    latencies = [r["latency_s"] for r in records]
+    tokens_in = [r["input_tokens"] for r in records]
+    tokens_out = [r["output_tokens"] for r in records]
+    cost = [
+        (i * price_in_per_m + o * price_out_per_m) / 1_000_000
+        for i, o in zip(tokens_in, tokens_out, strict=True)
+    ]
+    reasons: dict[str, int] = {}
+    for r in records:
+        if not r["passed"]:
+            reasons[r["reason"]] = reasons.get(r["reason"], 0) + 1
+
+    return {
+        "model": records[0]["model"] if records else "",
+        "overall": rate(records),
+        "by_category": {
+            c: rate([r for r in records if r["category"] == c])
+            for c in sorted({r["category"] for r in records})
+        },
+        "by_difficulty": {
+            d: rate([r for r in records if r["difficulty"] == d])
+            for d in ["easy", "medium", "hard"]
+            if any(r["difficulty"] == d for r in records)
+        },
+        "failure_reasons": reasons,
+        "tool_call_compliance": round(
+            sum(r.get("submit_mode", "tool") == "tool" for r in records) / len(records), 4
+        )
+        if records
+        else 0.0,
+        "submit_modes": {
+            m: sum(r.get("submit_mode", "tool") == m for r in records)
+            for m in sorted({r.get("submit_mode", "tool") for r in records})
+        },
+        "latency_s": {
+            "mean": round(statistics.mean(latencies), 2) if latencies else 0.0,
+            "p50": round(_percentile(latencies, 50), 2),
+            "p95": round(_percentile(latencies, 95), 2),
+        },
+        "tokens_per_task": {
+            "input": round(statistics.mean(tokens_in)) if tokens_in else 0,
+            "output": round(statistics.mean(tokens_out)) if tokens_out else 0,
+        },
+        "llm_calls_per_task": round(statistics.mean(r["requests"] for r in records), 2)
+        if records
+        else 0.0,
+        "cost_per_task_usd": round(statistics.mean(cost), 6) if cost else 0.0,
+    }
+
+
+def load_records(raw_path: Path) -> list[dict]:
+    lines = Path(raw_path).read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+def rescore(
+    raw_path: Path,
+    tasks: list[Task],
+    db_path: Path = DEFAULT_DB_PATH,
+    gold_dir: Path = DEFAULT_GOLD_DIR,
+) -> Path:
+    """Re-grade an existing run with the current parser and scoring rules (no LLM calls).
+
+    Writes <run_id>_rescored.jsonl next to the original, which is kept untouched.
+    """
+    from sql_agent_eval.agent import parse_final_output
+
+    by_id = {t.id: t for t in tasks}
+    raw_path = Path(raw_path)
+    out_path = raw_path.with_name(raw_path.stem + "_rescored.jsonl")
+    keep = set(AgentResult.__dataclass_fields__)
+    lines = []
+    for record in load_records(raw_path):
+        task = by_id[record["task_id"]]
+        if record["status"] == "no_submit" or "submit_mode" not in record:
+            if record["status"] in ("max_turns", "error"):
+                record["submit_mode"] = "none"
+            elif record["status"] == "no_submit":
+                status, answer, sql, mode = parse_final_output(record["answer"])
+                record.update(status=status, answer=answer, sql=sql, submit_mode=mode)
+            else:
+                record["submit_mode"] = "tool"
+        result = AgentResult(**{k: v for k, v in record.items() if k in keep})
+        g = grade(task, result, db_path=db_path, gold_dir=gold_dir)
+        record.update(passed=g.passed, reason=g.reason, run_id=out_path.stem)
+        lines.append(json.dumps(record))
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out_path

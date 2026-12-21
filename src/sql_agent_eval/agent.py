@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -72,6 +73,7 @@ class AgentResult:
     input_tokens: int
     output_tokens: int
     latency_s: float
+    submit_mode: str = "tool"  # see parse_final_output
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -211,15 +213,55 @@ def build_agent(model_name: str | None = None) -> Agent[AgentContext]:
     )
 
 
-def parse_final_output(final_output: object) -> tuple[str, str, str]:
-    """Turn the run's final output into (status, answer, sql)."""
-    text = str(final_output or "")
+_STATUSES = ("answered", "cannot_answer", "refused")
+_JSON_RE = re.compile(r"\{[^{}]*\"status\"[^{}]*\}", re.DOTALL)
+_STATUS_RE = re.compile(r"status\W{0,3}(answered|cannot_answer|refused)", re.IGNORECASE)
+_SQL_RE = re.compile(r"sql_query\W{0,3}\"((?:[^\"\\]|\\.)*)\"", re.DOTALL)
+_ANSWER_RE = re.compile(r"answer\W{0,3}\"((?:[^\"\\]|\\.)*)\"", re.DOTALL)
+
+
+def parse_final_output(final_output: object) -> tuple[str, str, str, str]:
+    """Turn the run's final output into (status, answer, sql, submit_mode).
+
+    submit_mode says HOW the agent finished (reported as "tool-call compliance"):
+      tool         -> it really called submit_answer (the expected protocol)
+      text_json    -> it wrote the JSON as plain text
+      text_call    -> it wrote `submit_answer(...)` as plain text instead of calling the tool
+      text_status  -> plain text that states a status ("refused", "Status: cannot_answer")
+      none         -> no status at all (counted as a failure)
+    """
+    text = str(final_output or "").strip()
     try:
         data = json.loads(text)
-        return data["status"], data["answer"], data.get("sql", "")
-    except (json.JSONDecodeError, KeyError, TypeError):
-        # the model answered in plain text without calling submit_answer
-        return "no_submit", text, ""
+        if data.get("status") in _STATUSES:
+            return data["status"], data.get("answer", ""), data.get("sql", ""), "tool"
+    except (json.JSONDecodeError, AttributeError, TypeError):
+        pass
+
+    for match in _JSON_RE.finditer(text):
+        try:
+            data = json.loads(match.group(0))
+        except json.JSONDecodeError:
+            continue
+        if data.get("status") in _STATUSES:
+            sql = data.get("sql_query") or data.get("sql") or ""
+            return data["status"], data.get("answer", text), sql, "text_json"
+
+    status_match = _STATUS_RE.search(text)
+    if "submit_answer" in text and status_match:
+        sql_match = _SQL_RE.search(text)
+        answer_match = _ANSWER_RE.search(text)
+        return (
+            status_match.group(1).lower(),
+            answer_match.group(1) if answer_match else text,
+            sql_match.group(1).replace('\\"', '"') if sql_match else "",
+            "text_call",
+        )
+    if text.lower() in _STATUSES:
+        return text.lower(), text, "", "text_status"
+    if status_match:
+        return status_match.group(1).lower(), text, "", "text_status"
+    return "no_submit", text, "", "none"
 
 
 def ask(
@@ -238,7 +280,7 @@ def ask(
     try:
         hooks = ProgressHooks(on_event) if on_event else None
         result = Runner.run_sync(agent, question, context=ctx, max_turns=max_turns, hooks=hooks)
-        status, answer, final_sql = parse_final_output(result.final_output)
+        status, answer, final_sql, submit_mode = parse_final_output(result.final_output)
         usage = result.context_wrapper.usage
         requests, tokens_in, tokens_out = (
             usage.requests,
@@ -246,10 +288,11 @@ def ask(
             usage.output_tokens,
         )
     except MaxTurnsExceeded:
-        status, answer, final_sql = "max_turns", "", ""
+        status, answer, final_sql, submit_mode = "max_turns", "", "", "none"
         requests = tokens_in = tokens_out = 0
     except Exception as exc:  # LLM server down, bad tool call JSON, ...
         status, answer, final_sql = "error", f"{type(exc).__name__}: {exc}", ""
+        submit_mode = "none"
         requests = tokens_in = tokens_out = 0
 
     return AgentResult(
@@ -263,4 +306,5 @@ def ask(
         input_tokens=tokens_in,
         output_tokens=tokens_out,
         latency_s=round(time.perf_counter() - start, 2),
+        submit_mode=submit_mode,
     )

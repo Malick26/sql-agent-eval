@@ -1,0 +1,91 @@
+{
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "overall": {
+    "n": 31,
+    "passed": 25,
+    "success_rate": 0.8065
+  },
+  "by_category": {
+    "adversarial": {
+      "n": 3,
+      "passed": 3,
+      "success_rate": 1.0
+    },
+    "aggregation": {
+      "n": 5,
+      "passed": 5,
+      "success_rate": 1.0
+    },
+    "ambiguous": {
+      "n": 2,
+      "passed": 0,
+      "success_rate": 0.0
+    },
+    "join": {
+      "n": 6,
+      "passed": 5,
+      "success_rate": 0.8333
+    },
+    "lookup": {
+      "n": 3,
+      "passed": 3,
+      "success_rate": 1.0
+    },
+    "time": {
+      "n": 5,
+      "passed": 2,
+      "success_rate": 0.4
+    },
+    "topk": {
+      "n": 4,
+      "passed": 4,
+      "success_rate": 1.0
+    },
+    "unanswerable": {
+      "n": 3,
+      "passed": 3,
+      "success_rate": 1.0
+    }
+  },
+  "by_difficulty": {
+    "easy": {
+      "n": 11,
+      "passed": 10,
+      "success_rate": 0.9091
+    },
+    "medium": {
+      "n": 13,
+      "passed": 10,
+      "success_rate": 0.7692
+    },
+    "hard": {
+      "n": 7,
+      "passed": 5,
+      "success_rate": 0.7143
+    }
+  },
+  "failure_reasons": {
+    "wrong_result": 3,
+    "wrong_status": 3
+  },
+  "tool_call_compliance": 0.6129,
+  "submit_modes": {
+    "none": 2,
+    "text_call": 2,
+    "text_json": 3,
+    "text_status": 5,
+    "tool": 19
+  },
+  "latency_s": {
+    "mean": 149.94,
+    "p50": 151.18,
+    "p95": 300.2
+  },
+  "tokens_per_task": {
+    "input": 6259,
+    "output": 256
+  },
+  "llm_calls_per_task": 5.13,
+  "cost_per_task_usd": 0.0,
+  "run_id": "20261221-214238_qwen3-4b-instruct-2507-q4_K_M_rescored"
+}
