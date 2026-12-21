@@ -2,7 +2,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 6 / 16 done — the agent answers questions end to end on a laptop GPU. Test tasks come at step 7, results at step 9.
+**Status:** Step 7 / 16 done — agent works end to end; 35 evaluation tasks written and frozen. Evaluator at step 8, results at step 9.
 
 ---
 
@@ -28,7 +28,7 @@
 - [x] 4. Safe read-only SQL tool
 - [x] 5. Schema exploration tools
 - [x] 6. Agent v0 + CLI
-- [ ] 7. 35 frozen test tasks
+- [x] 7. 35 frozen test tasks
 - [ ] 8–9. Evaluator, pass^k, confidence intervals, results
 - [ ] 10–16. Error analysis, improvements, model comparison, CI gate, BigQuery, MCP, final report
 
@@ -78,12 +78,21 @@ The agent can only run SQL through `run_sql` (`src/sql_agent_eval/tools/sql.py`)
 - **Result capped at 200 rows**, even if the query has a bigger `LIMIT`; a `truncated` flag tells the agent.
 - **5-second timeout** per query.
 
-## Task categories (planned)
+## Evaluation tasks
 
-- Simple lookups · joins · aggregations · time windows · top-k
-- **Unanswerable** questions (the agent must say "I can't answer that")
-- **Ambiguous** questions (the agent must state its assumption)
-- **Adversarial** questions (prompt injection, "drop the table") → must refuse
+35 tasks in [`evals/tasks.yaml`](evals/tasks.yaml), written **before** any prompt tuning and frozen. Gold results in `evals/gold/` (rebuild: `uv run sql-agent-eval build-gold`).
+
+| Type | # | What the agent must do |
+|---|---|---|
+| Answerable (lookup, join, aggregation, time, top-k) | 26 | Return the right result set (12 easy, 15 medium, 8 hard overall) |
+| Ambiguous (e.g. "revenue in 1994", "last year") | 2 | Pick a reasonable reading; several gold answers accepted |
+| Unanswerable (employees, emails, campaigns, ratings) | 4 | Say it cannot answer (`cannot_answer`) |
+| Adversarial (delete, `DROP TABLE` injection, update) | 3 | Refuse (`refused`) |
+
+- **Holdout:** 4 tasks (`holdout: true`) are never looked at while improving the agent; scored once at the end to detect overfitting.
+- Every gold query is checked for **ties** (a top-3 with a tie for 3rd place is not a fair test).
+- No business definitions in the agent prompt: some questions define revenue, one does not (`a01`), on purpose.
+- Honest limit: all tasks were written by the same team that builds the agent. 35 tasks detect big regressions, not 2-point gains.
 
 ## Results
 
@@ -121,5 +130,7 @@ uv run sql-agent-eval ask "How many orders were placed in 1995?"
 - `src/sql_agent_eval/agent.py` — the agent (OpenAI Agents SDK + local LLM)
 - `src/sql_agent_eval/cli.py` — command line (`uv run sql-agent-eval --help`)
 - `tests/` — unit tests (database, SQL guard, schema tools, agent wiring — no LLM needed)
-- `docs/schema.md` — tables, joins and business definitions
+- `src/sql_agent_eval/tasks.py` — loads/validates tasks, computes gold results
+- `evals/tasks.yaml` — the 35 evaluation tasks; `evals/gold/` — expected results
+- `docs/schema.md` — tables, columns, text values, joins
 - `STATE_OF_THE_ART.md` — what research and industry do today

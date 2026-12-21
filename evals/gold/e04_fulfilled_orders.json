@@ -1,0 +1,18 @@
+{
+  "id": "e04_fulfilled_orders",
+  "sql": [
+    "SELECT count(*) FROM orders WHERE o_orderstatus = 'F'"
+  ],
+  "results": [
+    {
+      "columns": [
+        "count_star()"
+      ],
+      "rows": [
+        [
+          72884
+        ]
+      ]
+    }
+  ]
+}

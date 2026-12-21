@@ -1,0 +1,18 @@
+{
+  "id": "m07_share_returned",
+  "sql": [
+    "SELECT 100.0 * avg(CASE WHEN l_returnflag = 'R' THEN 1 ELSE 0 END) FROM lineitem"
+  ],
+  "results": [
+    {
+      "columns": [
+        "(100.0 * avg(CASE  WHEN ((l_returnflag = 'R')) THEN (1) ELSE 0 END))"
+      ],
+      "rows": [
+        [
+          24.69329239458383
+        ]
+      ]
+    }
+  ]
+}

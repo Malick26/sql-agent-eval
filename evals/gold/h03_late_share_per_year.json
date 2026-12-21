@@ -1,0 +1,44 @@
+{
+  "id": "h03_late_share_per_year",
+  "sql": [
+    "SELECT year(l_shipdate) AS yr,\n       100.0 * avg(CASE WHEN l_receiptdate > l_commitdate THEN 1 ELSE 0 END) AS pct_late\nFROM lineitem GROUP BY yr"
+  ],
+  "results": [
+    {
+      "columns": [
+        "yr",
+        "pct_late"
+      ],
+      "rows": [
+        [
+          1992,
+          59.23594388022197
+        ],
+        [
+          1993,
+          63.364042403143294
+        ],
+        [
+          1994,
+          62.78139939156888
+        ],
+        [
+          1995,
+          63.069716775599126
+        ],
+        [
+          1996,
+          63.35502737406829
+        ],
+        [
+          1997,
+          63.41670901738957
+        ],
+        [
+          1998,
+          67.94360929295836
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "m01_customers_europe",
+  "sql": [
+    "SELECT count(*) FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey JOIN region r ON n.n_regionkey = r.r_regionkey WHERE r.r_name = 'EUROPE'"
+  ],
+  "results": [
+    {
+      "columns": [
+        "count_star()"
+      ],
+      "rows": [
+        [
+          2968
+        ]
+      ]
+    }
+  ]
+}

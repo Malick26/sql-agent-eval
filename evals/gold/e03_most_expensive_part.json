@@ -1,0 +1,20 @@
+{
+  "id": "e03_most_expensive_part",
+  "sql": [
+    "SELECT p_name, p_retailprice FROM part ORDER BY p_retailprice DESC LIMIT 1"
+  ],
+  "results": [
+    {
+      "columns": [
+        "p_name",
+        "p_retailprice"
+      ],
+      "rows": [
+        [
+          "chiffon grey dodger snow forest",
+          1918.99
+        ]
+      ]
+    }
+  ]
+}

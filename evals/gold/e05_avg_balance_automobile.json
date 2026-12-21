@@ -1,0 +1,18 @@
+{
+  "id": "e05_avg_balance_automobile",
+  "sql": [
+    "SELECT avg(c_acctbal) FROM customer WHERE c_mktsegment = 'AUTOMOBILE'"
+  ],
+  "results": [
+    {
+      "columns": [
+        "avg(c_acctbal)"
+      ],
+      "rows": [
+        [
+          4521.748914702954
+        ]
+      ]
+    }
+  ]
+}

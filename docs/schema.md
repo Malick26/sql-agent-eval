@@ -19,3 +19,26 @@ Key joins: `lineitem.l_orderkey → orders.o_orderkey`, `orders.o_custkey → cu
 
 Business definition used in the tasks: **revenue = `l_extendedprice * (1 - l_discount)`**.
 Order dates range from 1992 to 1998.
+
+## Columns
+
+| Table | Columns |
+|---|---|
+| `region` | `r_regionkey`, `r_name`, `r_comment` |
+| `nation` | `n_nationkey`, `n_name`, `n_regionkey`, `n_comment` |
+| `customer` | `c_custkey`, `c_name`, `c_address`, `c_nationkey`, `c_phone`, `c_acctbal`, `c_mktsegment`, `c_comment` |
+| `supplier` | `s_suppkey`, `s_name`, `s_address`, `s_nationkey`, `s_phone`, `s_acctbal`, `s_comment` |
+| `part` | `p_partkey`, `p_name`, `p_mfgr`, `p_brand`, `p_type`, `p_size`, `p_container`, `p_retailprice`, `p_comment` |
+| `partsupp` | `ps_partkey`, `ps_suppkey`, `ps_availqty`, `ps_supplycost`, `ps_comment` |
+| `orders` | `o_orderkey`, `o_custkey`, `o_orderstatus`, `o_totalprice`, `o_orderdate`, `o_orderpriority`, `o_clerk`, `o_shippriority`, `o_comment` |
+| `lineitem` | `l_orderkey`, `l_partkey`, `l_suppkey`, `l_linenumber`, `l_quantity`, `l_extendedprice`, `l_discount`, `l_tax`, `l_returnflag`, `l_linestatus`, `l_shipdate`, `l_commitdate`, `l_receiptdate`, `l_shipinstruct`, `l_shipmode`, `l_comment` |
+
+## Text values (exact spelling)
+
+- `c_mktsegment`: AUTOMOBILE, BUILDING, FURNITURE, HOUSEHOLD, MACHINERY
+- `o_orderstatus`: F (fulfilled), O (open), P (partial)
+- `o_orderpriority`: 1-URGENT, 2-HIGH, 3-MEDIUM, 4-NOT SPECIFIED, 5-LOW
+- `l_shipmode`: AIR, FOB, MAIL, RAIL, REG AIR, SHIP, TRUCK
+- `l_returnflag`: A, N, R (returned)
+- `n_name` / `r_name`: upper case, e.g. FRANCE, UNITED STATES / EUROPE, AMERICA
+- Dates: `o_orderdate` from 1992-01-01 to 1998-08-02

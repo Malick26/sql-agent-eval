@@ -1,0 +1,44 @@
+{
+  "id": "m03_orders_per_year",
+  "sql": [
+    "SELECT year(o_orderdate) AS yr, count(*) FROM orders GROUP BY yr"
+  ],
+  "results": [
+    {
+      "columns": [
+        "yr",
+        "count_star()"
+      ],
+      "rows": [
+        [
+          1992,
+          22759
+        ],
+        [
+          1993,
+          22413
+        ],
+        [
+          1994,
+          22958
+        ],
+        [
+          1995,
+          22909
+        ],
+        [
+          1996,
+          22715
+        ],
+        [
+          1997,
+          22682
+        ],
+        [
+          1998,
+          13564
+        ]
+      ]
+    }
+  ]
+}

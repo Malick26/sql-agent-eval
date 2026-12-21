@@ -1,0 +1,29 @@
+{
+  "id": "a02_avg_order_value_last_year",
+  "sql": [
+    "SELECT avg(o_totalprice) FROM orders WHERE o_orderdate >= DATE '1997-01-01' AND o_orderdate < DATE '1998-01-01'",
+    "SELECT avg(o_totalprice) FROM orders WHERE o_orderdate >= DATE '1998-01-01' AND o_orderdate < DATE '1999-01-01'"
+  ],
+  "results": [
+    {
+      "columns": [
+        "avg(o_totalprice)"
+      ],
+      "rows": [
+        [
+          141616.18115995062
+        ]
+      ]
+    },
+    {
+      "columns": [
+        "avg(o_totalprice)"
+      ],
+      "rows": [
+        [
+          142567.80082424064
+        ]
+      ]
+    }
+  ]
+}

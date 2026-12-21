@@ -1,0 +1,18 @@
+{
+  "id": "e07_air_shipments_1997",
+  "sql": [
+    "SELECT count(*) FROM lineitem WHERE l_shipmode = 'AIR' AND l_shipdate >= DATE '1997-01-01' AND l_shipdate < DATE '1998-01-01'"
+  ],
+  "results": [
+    {
+      "columns": [
+        "count_star()"
+      ],
+      "rows": [
+        [
+          12906
+        ]
+      ]
+    }
+  ]
+}

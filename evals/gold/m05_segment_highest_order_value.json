@@ -1,0 +1,18 @@
+{
+  "id": "m05_segment_highest_order_value",
+  "sql": [
+    "SELECT c.c_mktsegment FROM orders o JOIN customer c ON o.o_custkey = c.c_custkey GROUP BY c.c_mktsegment ORDER BY sum(o.o_totalprice) DESC LIMIT 1"
+  ],
+  "results": [
+    {
+      "columns": [
+        "c_mktsegment"
+      ],
+      "rows": [
+        [
+          "BUILDING"
+        ]
+      ]
+    }
+  ]
+}

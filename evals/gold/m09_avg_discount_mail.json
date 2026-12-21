@@ -1,0 +1,18 @@
+{
+  "id": "m09_avg_discount_mail",
+  "sql": [
+    "SELECT avg(l_discount) FROM lineitem WHERE l_shipmode = 'MAIL'"
+  ],
+  "results": [
+    {
+      "columns": [
+        "avg(l_discount)"
+      ],
+      "rows": [
+        [
+          0.05004013774809782
+        ]
+      ]
+    }
+  ]
+}

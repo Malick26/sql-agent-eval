@@ -1,0 +1,36 @@
+{
+  "id": "h01_revenue_per_region_1996",
+  "sql": [
+    "SELECT r.r_name, sum(l.l_extendedprice * (1 - l.l_discount)) AS revenue FROM lineitem l JOIN orders o ON l.l_orderkey = o.o_orderkey JOIN customer c ON o.o_custkey = c.c_custkey JOIN nation n ON c.c_nationkey = n.n_nationkey JOIN region r ON n.n_regionkey = r.r_regionkey WHERE o.o_orderdate >= DATE '1996-01-01' AND o.o_orderdate < DATE '1997-01-01' GROUP BY r.r_name ORDER BY revenue DESC"
+  ],
+  "results": [
+    {
+      "columns": [
+        "r_name",
+        "revenue"
+      ],
+      "rows": [
+        [
+          "AFRICA",
+          626664854.1425
+        ],
+        [
+          "ASIA",
+          622893272.0956
+        ],
+        [
+          "MIDDLE EAST",
+          621473494.2322
+        ],
+        [
+          "AMERICA",
+          616565781.0771
+        ],
+        [
+          "EUROPE",
+          616225771.8772
+        ]
+      ]
+    }
+  ]
+}

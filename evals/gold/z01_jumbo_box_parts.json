@@ -1,0 +1,18 @@
+{
+  "id": "z01_jumbo_box_parts",
+  "sql": [
+    "SELECT count(*) FROM part WHERE p_container = 'JUMBO BOX'"
+  ],
+  "results": [
+    {
+      "columns": [
+        "count_star()"
+      ],
+      "rows": [
+        [
+          494
+        ]
+      ]
+    }
+  ]
+}

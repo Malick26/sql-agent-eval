@@ -1,0 +1,40 @@
+{
+  "id": "a01_revenue_1994",
+  "sql": [
+    "SELECT sum(l.l_extendedprice * (1 - l.l_discount)) FROM lineitem l JOIN orders o ON l.l_orderkey = o.o_orderkey WHERE o.o_orderdate >= DATE '1994-01-01' AND o.o_orderdate < DATE '1995-01-01'",
+    "SELECT sum(l_extendedprice * (1 - l_discount)) FROM lineitem WHERE l_shipdate >= DATE '1994-01-01' AND l_shipdate < DATE '1995-01-01'",
+    "SELECT sum(o_totalprice) FROM orders WHERE o_orderdate >= DATE '1994-01-01' AND o_orderdate < DATE '1995-01-01'"
+  ],
+  "results": [
+    {
+      "columns": [
+        "sum((l.l_extendedprice * (1 - l.l_discount)))"
+      ],
+      "rows": [
+        [
+          3150697585.3555
+        ]
+      ]
+    },
+    {
+      "columns": [
+        "sum((l_extendedprice * (1 - l_discount)))"
+      ],
+      "rows": [
+        [
+          3142663569.2937
+        ]
+      ]
+    },
+    {
+      "columns": [
+        "sum(o_totalprice)"
+      ],
+      "rows": [
+        [
+          3276391729.79
+        ]
+      ]
+    }
+  ]
+}

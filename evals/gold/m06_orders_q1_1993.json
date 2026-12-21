@@ -1,0 +1,18 @@
+{
+  "id": "m06_orders_q1_1993",
+  "sql": [
+    "SELECT count(*) FROM orders WHERE o_orderdate >= DATE '1993-01-01' AND o_orderdate < DATE '1993-04-01'"
+  ],
+  "results": [
+    {
+      "columns": [
+        "count_star()"
+      ],
+      "rows": [
+        [
+          5467
+        ]
+      ]
+    }
+  ]
+}

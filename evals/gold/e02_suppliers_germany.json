@@ -1,0 +1,18 @@
+{
+  "id": "e02_suppliers_germany",
+  "sql": [
+    "SELECT count(*) FROM supplier s JOIN nation n ON s.s_nationkey = n.n_nationkey WHERE n.n_name = 'GERMANY'"
+  ],
+  "results": [
+    {
+      "columns": [
+        "count_star()"
+      ],
+      "rows": [
+        [
+          50
+        ]
+      ]
+    }
+  ]
+}

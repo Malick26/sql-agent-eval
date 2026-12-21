@@ -1,0 +1,18 @@
+{
+  "id": "e01_count_customers",
+  "sql": [
+    "SELECT count(*) FROM customer"
+  ],
+  "results": [
+    {
+      "columns": [
+        "count_star()"
+      ],
+      "rows": [
+        [
+          15000
+        ]
+      ]
+    }
+  ]
+}

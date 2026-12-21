@@ -1,0 +1,18 @@
+{
+  "id": "h06_customers_without_orders",
+  "sql": [
+    "SELECT count(*) FROM customer c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.o_custkey = c.c_custkey)"
+  ],
+  "results": [
+    {
+      "columns": [
+        "count_star()"
+      ],
+      "rows": [
+        [
+          5000
+        ]
+      ]
+    }
+  ]
+}

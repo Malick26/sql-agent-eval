@@ -1,0 +1,36 @@
+{
+  "id": "m04_top5_nations_customers",
+  "sql": [
+    "SELECT n.n_name, count(*) AS n_customers FROM customer c JOIN nation n ON c.c_nationkey = n.n_nationkey GROUP BY n.n_name ORDER BY n_customers DESC LIMIT 5"
+  ],
+  "results": [
+    {
+      "columns": [
+        "n_name",
+        "n_customers"
+      ],
+      "rows": [
+        [
+          "IRAQ",
+          633
+        ],
+        [
+          "IRAN",
+          630
+        ],
+        [
+          "EGYPT",
+          623
+        ],
+        [
+          "JAPAN",
+          622
+        ],
+        [
+          "CANADA",
+          621
+        ]
+      ]
+    }
+  ]
+}

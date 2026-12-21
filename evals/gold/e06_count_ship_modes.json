@@ -1,0 +1,18 @@
+{
+  "id": "e06_count_ship_modes",
+  "sql": [
+    "SELECT count(DISTINCT l_shipmode) FROM lineitem"
+  ],
+  "results": [
+    {
+      "columns": [
+        "count(DISTINCT l_shipmode)"
+      ],
+      "rows": [
+        [
+          7
+        ]
+      ]
+    }
+  ]
+}

@@ -70,3 +70,28 @@ def ask_cmd(
         f"{len(result.queries)} SQL runs | tokens in/out {result.input_tokens}/"
         f"{result.output_tokens}[/dim]"
     )
+
+
+@app.command("build-gold")
+def build_gold_cmd(
+    tasks_file: Annotated[Path, typer.Option(help="YAML file with the tasks.")] = Path(
+        "evals/tasks.yaml"
+    ),
+    db: Annotated[Path, typer.Option(help="DuckDB file.")] = DEFAULT_DB_PATH,
+) -> None:
+    """Validate the tasks and save the gold result of every gold query to evals/gold/."""
+    from collections import Counter
+
+    from sql_agent_eval.tasks import build_gold, load_tasks
+
+    tasks = load_tasks(tasks_file)
+    summary = build_gold(tasks, db_path=db)
+
+    console.print(f"[green]{len(tasks)} tasks valid, {len(summary)} gold results saved.[/green]")
+    for key in ["category", "difficulty", "expected"]:
+        counts = Counter(getattr(t, key) for t in tasks)
+        console.print(f"{key}: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+    console.print(f"holdout: {sum(t.holdout for t in tasks)}")
+    empty = [task_id for task_id, n in summary.items() if n == 0]
+    if empty:
+        console.print(f"[yellow]Gold queries with 0 rows (check them): {empty}[/yellow]")

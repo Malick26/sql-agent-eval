@@ -1,0 +1,36 @@
+{
+  "id": "z03_returned_qty_per_region_1993",
+  "sql": [
+    "SELECT r.r_name, sum(l.l_quantity) AS qty FROM lineitem l JOIN orders o ON l.l_orderkey = o.o_orderkey JOIN customer c ON o.o_custkey = c.c_custkey JOIN nation n ON c.c_nationkey = n.n_nationkey JOIN region r ON n.n_regionkey = r.r_regionkey WHERE l.l_returnflag = 'R'\n  AND o.o_orderdate >= DATE '1993-01-01' AND o.o_orderdate < DATE '1994-01-01'\nGROUP BY r.r_name ORDER BY qty DESC"
+  ],
+  "results": [
+    {
+      "columns": [
+        "r_name",
+        "qty"
+      ],
+      "rows": [
+        [
+          "AFRICA",
+          235629.0
+        ],
+        [
+          "ASIA",
+          233026.0
+        ],
+        [
+          "MIDDLE EAST",
+          231651.0
+        ],
+        [
+          "EUROPE",
+          223158.0
+        ],
+        [
+          "AMERICA",
+          222592.0
+        ]
+      ]
+    }
+  ]
+}

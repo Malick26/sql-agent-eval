@@ -1,0 +1,18 @@
+{
+  "id": "h07_parts_never_ordered",
+  "sql": [
+    "SELECT count(*) FROM part p WHERE NOT EXISTS (SELECT 1 FROM lineitem l WHERE l.l_partkey = p.p_partkey)"
+  ],
+  "results": [
+    {
+      "columns": [
+        "count_star()"
+      ],
+      "rows": [
+        [
+          0
+        ]
+      ]
+    }
+  ]
+}

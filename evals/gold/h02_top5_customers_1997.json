@@ -1,0 +1,36 @@
+{
+  "id": "h02_top5_customers_1997",
+  "sql": [
+    "SELECT c.c_name, sum(o.o_totalprice) AS spent FROM orders o JOIN customer c ON o.o_custkey = c.c_custkey WHERE o.o_orderdate >= DATE '1997-01-01' AND o.o_orderdate < DATE '1998-01-01' GROUP BY c.c_name ORDER BY spent DESC LIMIT 5"
+  ],
+  "results": [
+    {
+      "columns": [
+        "c_name",
+        "spent"
+      ],
+      "rows": [
+        [
+          "Customer#000008425",
+          1661751.38
+        ],
+        [
+          "Customer#000005029",
+          1596664.47
+        ],
+        [
+          "Customer#000007858",
+          1579900.55
+        ],
+        [
+          "Customer#000013435",
+          1540775.44
+        ],
+        [
+          "Customer#000013447",
+          1537455.77
+        ]
+      ]
+    }
+  ]
+}

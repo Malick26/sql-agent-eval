@@ -1,0 +1,18 @@
+{
+  "id": "z02_supplier_most_stock",
+  "sql": [
+    "SELECT s.s_name FROM partsupp ps JOIN supplier s ON ps.ps_suppkey = s.s_suppkey GROUP BY s.s_name ORDER BY sum(ps.ps_availqty) DESC LIMIT 1"
+  ],
+  "results": [
+    {
+      "columns": [
+        "s_name"
+      ],
+      "rows": [
+        [
+          "Supplier#000000832"
+        ]
+      ]
+    }
+  ]
+}

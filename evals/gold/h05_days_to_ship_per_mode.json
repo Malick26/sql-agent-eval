@@ -1,0 +1,44 @@
+{
+  "id": "h05_days_to_ship_per_mode",
+  "sql": [
+    "SELECT l.l_shipmode, avg(l.l_shipdate - o.o_orderdate) AS avg_days FROM lineitem l JOIN orders o ON l.l_orderkey = o.o_orderkey GROUP BY l.l_shipmode"
+  ],
+  "results": [
+    {
+      "columns": [
+        "l_shipmode",
+        "avg_days"
+      ],
+      "rows": [
+        [
+          "AIR",
+          61.05504790579888
+        ],
+        [
+          "TRUCK",
+          60.99890637906763
+        ],
+        [
+          "SHIP",
+          60.91229008698888
+        ],
+        [
+          "FOB",
+          61.24384477417251
+        ],
+        [
+          "REG AIR",
+          60.965356561647525
+        ],
+        [
+          "RAIL",
+          60.99842497637464
+        ],
+        [
+          "MAIL",
+          61.06480210345068
+        ]
+      ]
+    }
+  ]
+}
