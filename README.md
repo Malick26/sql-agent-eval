@@ -2,7 +2,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 4 / 16 done — database + safe SQL tool built and tested. The agent comes at step 6, results at step 9.
+**Status:** Step 5 / 16 done — database, safe SQL tool and schema exploration built and tested. The agent comes at step 6, results at step 9.
 
 ---
 
@@ -26,7 +26,7 @@
 - [x] 2. Python project (uv, ruff, pytest)
 - [x] 3. Reproducible TPC-H database in DuckDB
 - [x] 4. Safe read-only SQL tool
-- [ ] 5. Schema exploration tools
+- [x] 5. Schema exploration tools
 - [ ] 6. Agent v0 + CLI
 - [ ] 7. 35 frozen test tasks
 - [ ] 8–9. Evaluator, pass^k, confidence intervals, results
@@ -87,7 +87,8 @@ Copy `.env.example` to `.env` to configure the LLM endpoint (used from step 6).
 
 - `src/sql_agent_eval/db.py` — builds the TPC-H database
 - `src/sql_agent_eval/tools/sql.py` — the safe SQL tool
+- `src/sql_agent_eval/tools/schema.py` — schema tools: `list_tables`, `describe_table`, `sample_rows`, `distinct_values`
 - `src/sql_agent_eval/cli.py` — command line (`uv run sql-agent-eval --help`)
-- `tests/` — unit tests (database, SQL guard)
+- `tests/` — unit tests (database, SQL guard, schema tools)
 - `docs/schema.md` — tables, joins and business definitions
 - `STATE_OF_THE_ART.md` — what research and industry do today
