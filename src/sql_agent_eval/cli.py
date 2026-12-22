@@ -116,7 +116,7 @@ def eval_cmd(
     """Run the agent on the evaluation tasks, score it, and save results/."""
     import time
 
-    from sql_agent_eval.agent import ask, model_name_from_env
+    from sql_agent_eval.agent import agent_version_from_env, ask, model_name_from_env
     from sql_agent_eval.evaluate import run_eval
     from sql_agent_eval.tasks import load_tasks
 
@@ -130,8 +130,12 @@ def eval_cmd(
         raise typer.Exit(1)
 
     model_name = model or model_name_from_env()
-    run_id = run_id or f"{time.strftime('%Y%m%d-%H%M%S')}_{model_name.replace(':', '-')}"
-    console.print(f"Run [bold]{run_id}[/bold]: {len(tasks)} tasks x {runs} run(s)")
+    version = agent_version_from_env()
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    run_id = run_id or f"{stamp}_{version}_{model_name.replace(':', '-')}"
+    console.print(
+        f"Run [bold]{run_id}[/bold]: agent {version}, {len(tasks)} tasks x {runs} run(s)"
+    )
 
     raw_path = run_eval(
         tasks,

@@ -13,26 +13,34 @@ from typing import Literal
 
 from agents import (
     Agent,
+    FunctionToolResult,
     MaxTurnsExceeded,
     ModelSettings,
     OpenAIChatCompletionsModel,
     RunContextWrapper,
     RunHooks,
     Runner,
+    ToolsToFinalOutputResult,
     function_tool,
     set_tracing_disabled,
 )
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
+from sql_agent_eval.context import COLUMN_NOTES, data_context
 from sql_agent_eval.db import DEFAULT_DB_PATH
 from sql_agent_eval.tools import schema as schema_tools
 from sql_agent_eval.tools import sql as sql_tools
 
 Status = Literal["answered", "cannot_answer", "refused"]
 
-# NOTE: no business definitions (e.g. how to compute revenue) on purpose.
-# The eval will show whether the agent needs them (planned improvement at step 11).
+# Agent versions (step 11: one measured change per version)
+#   v0  baseline
+#   v1  + nudge: one reminder when the run ends without a submit_answer tool call
+#   v2  + data context (column notes, glossary, date range) + "no answer without SQL" guard
+AGENT_VERSIONS = ("v0", "v1", "v2")
+
+# v0/v1 get no business definitions; v2 adds them (see context.py)
 INSTRUCTIONS = """You are a data analyst. You answer questions about a DuckDB database \
 (TPC-H sales data: customers, orders, line items, parts, suppliers, nations, regions).
 
@@ -57,6 +65,8 @@ class AgentContext:
 
     db_path: Path = DEFAULT_DB_PATH
     queries: list[str] = field(default_factory=list)
+    column_notes: bool = False  # v2: describe_table shows what each column means
+    require_sql: bool = False  # v2: refuse status="answered" if no query was run
 
 
 @dataclass
@@ -75,6 +85,7 @@ class AgentResult:
     latency_s: float
     submit_mode: str = "tool"  # see parse_final_output
     nudged: bool = False  # v1: the agent was reminded once to call submit_answer
+    agent_version: str = "v2"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -96,7 +107,8 @@ def describe_table(ctx: RunContextWrapper[AgentContext], table: str) -> str:
     Args:
         table: Table name, e.g. "orders".
     """
-    return schema_tools.describe_table(table, db_path=ctx.context.db_path)
+    notes = COLUMN_NOTES if ctx.context.column_notes else None
+    return schema_tools.describe_table(table, db_path=ctx.context.db_path, notes=notes)
 
 
 @function_tool
@@ -131,8 +143,16 @@ def run_sql(ctx: RunContextWrapper[AgentContext], query: str) -> str:
     return sql_tools.run_sql(query, db_path=ctx.context.db_path)
 
 
+NO_SQL_ERROR = (
+    "Error: you have not run any SQL query yet. Run your query with run_sql first, "
+    "then call submit_answer again with its result."
+)
+
+
 @function_tool
-def submit_answer(status: Status, answer: str, sql_query: str) -> str:
+def submit_answer(
+    ctx: RunContextWrapper[AgentContext], status: Status, answer: str, sql_query: str
+) -> str:
     """Submit the final answer. Call it exactly once, at the very end.
 
     Args:
@@ -140,7 +160,19 @@ def submit_answer(status: Status, answer: str, sql_query: str) -> str:
         answer: Short answer for the user, with the numbers.
         sql_query: The final SELECT query used ("" if none).
     """
+    if ctx.context.require_sql and status == "answered" and not ctx.context.queries:
+        return NO_SQL_ERROR  # the run goes on: the model sees this and can fix it
     return json.dumps({"status": status, "answer": answer, "sql": sql_query})
+
+
+def stop_at_valid_submit(
+    ctx: RunContextWrapper[AgentContext], results: list[FunctionToolResult]
+) -> ToolsToFinalOutputResult:
+    """End the run at the first ACCEPTED submit_answer; a rejected one lets the model retry."""
+    for result in results:
+        if result.tool.name == "submit_answer" and not str(result.output).startswith("Error"):
+            return ToolsToFinalOutputResult(is_final_output=True, final_output=result.output)
+    return ToolsToFinalOutputResult(is_final_output=False)
 
 
 TOOLS = [list_tables, describe_table, sample_rows, distinct_values, run_sql, submit_answer]
@@ -186,7 +218,17 @@ def model_name_from_env() -> str:
     return os.getenv("AGENT_MODEL", "qwen3:4b")
 
 
-def build_agent(model_name: str | None = None) -> Agent[AgentContext]:
+def agent_version_from_env() -> str:
+    load_dotenv()
+    version = os.getenv("AGENT_VERSION", "v2")
+    if version not in AGENT_VERSIONS:
+        raise ValueError(f"AGENT_VERSION must be one of {AGENT_VERSIONS}, got {version!r}")
+    return version
+
+
+def build_agent(
+    model_name: str | None = None, extra_instructions: str = ""
+) -> Agent[AgentContext]:
     """Create the agent, pointed at the LLM endpoint configured in .env."""
     load_dotenv()
     set_tracing_disabled(True)  # default tracing uploads to OpenAI; we log runs locally instead
@@ -198,7 +240,7 @@ def build_agent(model_name: str | None = None) -> Agent[AgentContext]:
         max_retries=1,
     )
     name = model_name or model_name_from_env()
-    instructions = INSTRUCTIONS
+    instructions = INSTRUCTIONS + (f"\n\n{extra_instructions}" if extra_instructions else "")
     hybrid_qwen3 = name.startswith("qwen3") and "instruct" not in name
     if os.getenv("AGENT_NO_THINK", "1") == "1" and hybrid_qwen3:
         instructions += NO_THINK_SUFFIX
@@ -209,8 +251,8 @@ def build_agent(model_name: str | None = None) -> Agent[AgentContext]:
         tools=TOOLS,
         model=OpenAIChatCompletionsModel(model=name, openai_client=client),
         model_settings=ModelSettings(temperature=float(os.getenv("AGENT_TEMPERATURE", "0"))),
-        # stop as soon as submit_answer is called: its JSON becomes the final output
-        tool_use_behavior={"stop_at_tool_names": ["submit_answer"]},
+        # stop as soon as submit_answer is accepted: its JSON becomes the final output
+        tool_use_behavior=stop_at_valid_submit,
     )
 
 
@@ -272,11 +314,6 @@ NUDGE_MESSAGE = (
 )
 
 
-def nudge_enabled() -> bool:
-    load_dotenv()
-    return os.getenv("AGENT_NUDGE", "1") == "1"
-
-
 def ask(
     question: str,
     db_path: Path = DEFAULT_DB_PATH,
@@ -284,16 +321,20 @@ def ask(
     max_turns: int = 12,
     on_event: Callable[[str], None] | None = None,
     nudge: bool | None = None,
+    version: str | None = None,
 ) -> AgentResult:
     """Run the agent on one question and return the answer + cost/latency metrics.
 
     v1 ("nudge", step 11): if the run ends WITHOUT a real submit_answer tool call, the
-    conversation is continued once with NUDGE_MESSAGE. Set AGENT_NUDGE=0 to get the v0 agent.
+    conversation is continued once with NUDGE_MESSAGE.
+    v2 adds the data context. The version comes from AGENT_VERSION in .env (default v2).
     """
-    agent = build_agent(model_name)
+    version = version or agent_version_from_env()
+    with_context = version == "v2"
+    nudge = (version != "v0") if nudge is None else nudge
+    agent = build_agent(model_name, data_context(Path(db_path)) if with_context else "")
     name = model_name or model_name_from_env()
-    ctx = AgentContext(db_path=Path(db_path))
-    nudge = nudge_enabled() if nudge is None else nudge
+    ctx = AgentContext(db_path=Path(db_path), column_notes=with_context, require_sql=with_context)
     hooks = ProgressHooks(on_event) if on_event else None
 
     status, answer, final_sql, submit_mode = "error", "", "", "none"
@@ -344,4 +385,5 @@ def ask(
         latency_s=round(time.perf_counter() - start, 2),
         submit_mode=submit_mode,
         nudged=nudged,
+        agent_version=version,
     )

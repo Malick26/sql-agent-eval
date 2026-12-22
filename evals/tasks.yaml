@@ -244,7 +244,11 @@
   difficulty: medium
   question: "What was our total revenue in 1994?"
   expected: answer
-  notes: "Revenue is not defined: by order date or ship date, with or without discount. Any of these is accepted."
+  # 2026-12-22: note fixed to match the golds (it said "with or without discount", but no gold
+  # ever accepted revenue without the discount). Golds unchanged.
+  notes: >-
+    Revenue is not defined in the question. Accepted: price after discount by order date or by ship
+    date (TPC-H definition), or the sum of o_totalprice. Price before discount is not accepted.
   gold_sql:
     - >-
       SELECT sum(l.l_extendedprice * (1 - l.l_discount)) FROM lineitem l

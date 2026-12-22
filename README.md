@@ -2,7 +2,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 11 / 16 in progress — fix #1 (protocol nudge): **pass^1 80% → 88%**, **pass^3 71% → 84%**, tool-call compliance 49% → 92%, 0 regressions, $0 on a laptop GPU. Next: give the agent the data context it lacks (dates, business rules).
+**Status:** Step 11 / 16 in progress — fix #1 (protocol nudge): **pass^1 80% → 88%**, **pass^3 71% → 84%**, tool-call compliance 49% → 92%, 0 regressions, $0 on a laptop GPU. Now testing fix #2 (data context: what columns mean, business definitions, date range).
 
 ---
 
@@ -32,7 +32,7 @@
 - [x] 8. Execution-based evaluator (success, latency, tokens, failure reasons)
 - [x] 9. Repeated runs (pass^k), confidence intervals, results table
 - [x] 10. Error taxonomy (every failed run labelled)
-- [ ] 11. Eval-driven improvements, one change at a time (fix #1 protocol nudge: done, +9 points)
+- [ ] 11. Eval-driven improvements, one change at a time (fix #1 protocol nudge: +9 points; fix #2 data context: being measured)
 - [ ] 12–16. Model comparison, CI gate, BigQuery, MCP, final report
 
 ## Stack
@@ -159,6 +159,7 @@ Rule: **one change per version**, same 31 tasks x 3 runs, same model and tempera
 |---|---|---|---|---|---|---|
 | v0 (baseline) | — | — | 80% | 71% | 49% | 139 s |
 | v1 | **Nudge**: if a run ends without calling `submit_answer`, continue the same conversation once with *"call submit_answer now"* | protocol (8 failed runs) | **88%** (72–95%) | **84%** | 92% | 154 s |
+| v2 | **Data context**: column notes in `describe_table`, a 3-line business glossary, the data's date range ("today" = last order date) + refuse `answered` when no SQL was run | `h03` date column, `a01` revenue, `a02` "last year", `e07` AIR, `m08` made-up answer | *running* | | | |
 
 v1 vs v0, task by task ([`results/compare_…json`](results/compare_20261222-113900_qwen3-4b-instruct-2507-q4_K_M__vs__20261222-155807_qwen3-4b-instruct-2507-q4_K_M.json), raw summary [`results/summary_20261222-155807_…json`](results/summary_20261222-155807_qwen3-4b-instruct-2507-q4_K_M.json)):
 
@@ -167,6 +168,14 @@ v1 vs v0, task by task ([`results/compare_…json`](results/compare_20261222-113
 - **The fix works where it was aimed:** protocol failures 8 → 0 "no usable status". 40/93 runs were nudged; 34 of them then passed.
 - **Cost of the fix:** +0.7 LLM calls per task (5.0 → 5.7), p50 latency 139 s → 154 s (+11%), a full run 3.9 h → 4.5 h.
 - **What is left (11 failed runs)** is reasoning, not protocol: `h03` wrong date column 3/3, `a02` "last year" 3/3, `a01` revenue without discount 2/3, `e07` "0 AIR shipments" 2/3, `m08` 1 answer with made-up names and no SQL run.
+
+Why v2 bundles several fixes (exception to "one change per version"):
+
+- A full 31 x 3 run takes **~4.5 h** on this laptop. 3 separate versions = 13 h of runs.
+- Each part targets **different tasks** (dates → `h03`/`a02`, glossary → `a01`, column notes → `e07`, no-SQL guard → `m08`), so a gain on one task still points to one part.
+- Protocol: first run **only the 5 target tasks x 3** (~45 min) to see if they are fixed, then **one full 31 x 3 run** to catch regressions on the other 26.
+- Risk: **overfitting the eval** (writing context that only helps these questions). Rules followed: the context describes the *database* (like a real data dictionary), never a question; the 4 holdout tasks are still unseen and will show if the gain is real (step 16).
+- Side fix: the `a01` note in `tasks.yaml` said "with or without discount" but no gold accepted "without". The note now matches the golds (golds unchanged).
 
 Why a nudge and not `tool_choice="required"`:
 
@@ -216,14 +225,21 @@ uv run sql-agent-eval errors <run_id>     # check hand labels, error report + ch
 uv run sql-agent-eval compare <before_run_id> <after_run_id>   # paired before/after + sign test
 ```
 
-Agent versions are switched in `.env`: `AGENT_NUDGE=1` (v1, default) or `AGENT_NUDGE=0` (v0 baseline).
+Agent versions are switched in `.env` with `AGENT_VERSION` = `v0` (baseline), `v1` (+ nudge) or `v2` (+ data context, default). The run id includes the version.
+
+Run only some tasks (repeat `--task`):
+
+```bash
+uv run sql-agent-eval eval --runs 3 --task h03_late_share_per_year --task a01_revenue_1994
+```
 
 ## Repo map
 
 - `src/sql_agent_eval/db.py` — builds the TPC-H database
 - `src/sql_agent_eval/tools/sql.py` — the safe SQL tool
 - `src/sql_agent_eval/tools/schema.py` — schema tools: `list_tables`, `describe_table`, `sample_rows`, `distinct_values`
-- `src/sql_agent_eval/agent.py` — the agent (OpenAI Agents SDK + local LLM)
+- `src/sql_agent_eval/agent.py` — the agent (OpenAI Agents SDK + local LLM), versions v0 / v1 / v2
+- `src/sql_agent_eval/context.py` — v2 data context: column notes, business glossary, date range
 - `src/sql_agent_eval/cli.py` — command line (`uv run sql-agent-eval --help`)
 - `tests/` — unit tests (database, SQL guard, schema tools, agent wiring — no LLM needed; `fake_llm.py` replays scripted LLM replies to test the nudge end to end)
 - `src/sql_agent_eval/tasks.py` — loads/validates tasks, computes gold results

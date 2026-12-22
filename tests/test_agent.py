@@ -4,7 +4,13 @@ import json
 
 import pytest
 
-from sql_agent_eval.agent import TOOLS, build_agent, parse_final_output
+from sql_agent_eval.agent import (
+    TOOLS,
+    agent_version_from_env,
+    build_agent,
+    parse_final_output,
+    stop_at_valid_submit,
+)
 
 
 def test_agent_has_all_tools():
@@ -24,7 +30,7 @@ def test_agent_stops_at_submit_answer(monkeypatch):
     monkeypatch.setenv("AGENT_MODEL", "qwen3:4b")
     agent = build_agent()
 
-    assert agent.tool_use_behavior == {"stop_at_tool_names": ["submit_answer"]}
+    assert agent.tool_use_behavior is stop_at_valid_submit
     assert agent.instructions.endswith("/no_think")
 
 
@@ -76,3 +82,18 @@ def test_parse_json_inside_text():
 def test_parse_status_in_text(text, status):
     assert parse_final_output(text)[0] == status
     assert parse_final_output(text)[3] == "text_status"
+
+
+def test_extra_instructions_are_appended():
+    agent = build_agent("qwen3:4b-instruct-2507-q4_K_M", "revenue = price after discount")
+
+    assert agent.instructions.endswith("revenue = price after discount")
+
+
+def test_agent_version_from_env(monkeypatch):
+    monkeypatch.setenv("AGENT_VERSION", "v1")
+    assert agent_version_from_env() == "v1"
+
+    monkeypatch.setenv("AGENT_VERSION", "v9")
+    with pytest.raises(ValueError):
+        agent_version_from_env()

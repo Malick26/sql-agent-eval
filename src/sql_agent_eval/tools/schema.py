@@ -52,8 +52,10 @@ def list_tables(db_path: Path | None = None) -> str:
     return "Tables:\n" + "\n".join(f"- {row[0]}" for row in rows)
 
 
-def describe_table(name: str, db_path: Path | None = None) -> str:
-    """Return a table's columns and DuckDB types."""
+def describe_table(
+    name: str, db_path: Path | None = None, notes: dict[str, str] | None = None
+) -> str:
+    """Return a table's columns and DuckDB types (+ a short description from `notes`)."""
     try:
         with _connect(db_path) as con:
             rows = con.execute(
@@ -70,8 +72,10 @@ def describe_table(name: str, db_path: Path | None = None) -> str:
 
     if not rows:
         return f"Error: table '{name}' not found"
+    notes = notes or {}
     return f"Table `{name}`:\n" + "\n".join(
-        f"- {column}: {data_type}" for column, data_type in rows
+        f"- {column}: {data_type}" + (f" -- {notes[column]}" if column in notes else "")
+        for column, data_type in rows
     )
 
 
