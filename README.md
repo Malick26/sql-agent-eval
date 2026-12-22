@@ -2,7 +2,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 9 / 16 done — baseline measured with 3 runs per task: **pass^1 = 80% [63–90%]**, **pass^3 = 71%**, for **$0** on a laptop GPU. Error analysis next (step 10).
+**Status:** Step 10 / 16 done — baseline **pass^1 = 80% [63–90%]**, **pass^3 = 71%**, $0 on a laptop GPU; every failure labelled. Next: fix the biggest failure bucket (step 11).
 
 ---
 
@@ -31,7 +31,8 @@
 - [x] 7. 35 frozen test tasks
 - [x] 8. Execution-based evaluator (success, latency, tokens, failure reasons)
 - [x] 9. Repeated runs (pass^k), confidence intervals, results table
-- [ ] 10–16. Error analysis, improvements, model comparison, CI gate, BigQuery, MCP, final report
+- [x] 10. Error taxonomy (every failed run labelled)
+- [ ] 11–16. Improvements, model comparison, CI gate, BigQuery, MCP, final report
 
 ## Stack
 
@@ -128,15 +129,26 @@ How to read it:
 - **Weak spots:** dates (47%) and ambiguous questions (0%).
 - **Tool-call compliance is only 49%:** half the runs ended in plain text instead of calling `submit_answer`. In 9/93 runs there was no usable status at all → counted as failures.
 
-Failure analysis (19 failed runs → details at step 10):
+### Error analysis (step 10)
 
-| Cause | Runs | Example |
-|---|---|---|
-| No final status (protocol), incl. 1 LLM timeout | 9 | `m03` explains its plan in text and stops (3/3 runs) |
-| Wrong date column | 3 | `h03`: year of `l_commitdate` instead of `l_shipdate` |
-| Missing business definition | 3 | `a01`: revenue without the discount |
-| Misreads "last year" | 3 | `a02`: 1993 or 2023 instead of the latest year in the data |
-| Misreads a value | 1 | `e07`: "AIR" treated as a supplier name (2/3 runs correct) |
+Each of the 19 failed runs was read and given **one label** by hand ([`evals/error_labels.csv`](evals/error_labels.csv)); `uv run sql-agent-eval errors <run_id>` checks that every failure has exactly one label and builds the report ([full table](results/errors_20261222-113900_qwen3-4b-instruct-2507-q4_K_M.md)).
+
+![Why the agent failed](results/errors_20261222-113900_qwen3-4b-instruct-2507-q4_K_M.png)
+
+| Label | Runs | Example | Fix idea (step 11) |
+|---|---|---|---|
+| Protocol: no final status | 8 | `m03` explains its plan in text and stops (3/3 runs); 3 runs had the **right answer** in plain text | Force a tool call every turn / nudge once to call `submit_answer` |
+| Wrong date column | 3 | `h03` groups by `l_commitdate` instead of the ship date | Column descriptions in `describe_table` |
+| Missing business definition | 3 | `a01` computes revenue without the discount | Glossary tool |
+| Misread time reference | 3 | `a02` reads "last year" as 1993 or 2023 | Give the data's date range |
+| LLM timeout | 1 | one call > 300 s | Keep the timeout; smaller context |
+| Misread value | 1 | `e07` treats "AIR" as a supplier name (2 other runs correct) | Check `distinct_values` first |
+
+Takeaways:
+
+- **Protocol (8) is the biggest single bucket**, ahead of any SQL mistake: the small model often "forgets" to call the final tool. Fixing it first gives the most for the least risk.
+- The 3 reasoning buckets of 3 runs are each **one task failing 3/3** → systematic, not noise; each needs context the agent never gets (date semantics, business rules, "today").
+- One change at a time in step 11, re-measured with the same 31 x 3 protocol, so each gain is attributable.
 
 ### How the measurement was fixed first (step 8)
 
@@ -171,6 +183,7 @@ uv run sql-agent-eval build-gold          # validate tasks + compute gold result
 uv run sql-agent-eval eval --limit 5      # quick check (~5 min)
 uv run sql-agent-eval eval                # full run, 31 tasks (~30-90 min on a laptop GPU)
 uv run sql-agent-eval rescore <run_id>    # re-grade a past run, no LLM calls
+uv run sql-agent-eval errors <run_id>     # check hand labels, error report + chart
 ```
 
 ## Repo map
@@ -183,7 +196,9 @@ uv run sql-agent-eval rescore <run_id>    # re-grade a past run, no LLM calls
 - `tests/` — unit tests (database, SQL guard, schema tools, agent wiring — no LLM needed)
 - `src/sql_agent_eval/tasks.py` — loads/validates tasks, computes gold results
 - `src/sql_agent_eval/evaluate.py` — scoring rules, eval loop (resumable), summary
-- `results/` — one summary JSON per run (raw logs are not committed)
+- `src/sql_agent_eval/errors.py` — error taxonomy, label checks, report + chart
+- `evals/error_labels.csv` — one hand label per failed run
+- `results/` — one summary JSON per run, error reports (raw logs are not committed)
 - `evals/tasks.yaml` — the 35 evaluation tasks; `evals/gold/` — expected results
 - `docs/schema.md` — tables, columns, text values, joins
 - `STATE_OF_THE_ART.md` — what research and industry do today

@@ -217,3 +217,16 @@ def rescore_cmd(
 
     out = rescore(RESULTS_DIR / "raw" / f"{run_id}.jsonl", load_tasks(), db_path=db)
     _print_summary(out)
+
+
+@app.command("errors")
+def errors_cmd(
+    run_id: Annotated[str, typer.Argument(help="Run id (file name in results/raw/, no .jsonl).")],
+) -> None:
+    """Check the hand labels of every failed run, count them, save a report and a chart."""
+    from sql_agent_eval.errors import analyse
+
+    md_path, png = analyse(run_id)
+    console.print(md_path.read_text(encoding="utf-8"), markup=False)
+    chart = f" and {png}" if png else " (run `uv add matplotlib` for the chart)"
+    console.print(f"Saved {md_path}{chart}")
