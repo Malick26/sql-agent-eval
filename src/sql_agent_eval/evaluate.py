@@ -301,6 +301,9 @@ def summarize(
         )
         if records
         else 0.0,
+        "nudge_rate": round(sum(bool(r.get("nudged")) for r in records) / len(records), 4)
+        if records
+        else 0.0,
         "submit_modes": {
             m: sum(r.get("submit_mode", "tool") == m for r in records)
             for m in sorted({r.get("submit_mode", "tool") for r in records})
@@ -359,3 +362,43 @@ def rescore(
         lines.append(json.dumps(record))
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out_path
+
+
+# ---------------------------------------------------------------- comparing two runs
+
+
+def per_task_pass_rate(records: list[dict]) -> dict[str, float]:
+    runs: dict[str, list[bool]] = {}
+    for r in records:
+        runs.setdefault(r["task_id"], []).append(bool(r["passed"]))
+    return {task: sum(v) / len(v) for task, v in runs.items()}
+
+
+def sign_test_p_value(better: int, worse: int) -> float:
+    """Exact two-sided sign test: are improvements vs regressions more lopsided than chance?"""
+    n = better + worse
+    if n == 0:
+        return 1.0
+    k = min(better, worse)
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / 2**n
+    return min(1.0, 2 * tail)
+
+
+def compare_runs(base: list[dict], new: list[dict]) -> dict:
+    """Paired comparison on the tasks both runs share (per-task pass rate before vs after)."""
+    a, b = per_task_pass_rate(base), per_task_pass_rate(new)
+    shared = sorted(set(a) & set(b))
+    better = [t for t in shared if b[t] > a[t]]
+    worse = [t for t in shared if b[t] < a[t]]
+    rel_a = reliability([r for r in base if r["task_id"] in shared])
+    rel_b = reliability([r for r in new if r["task_id"] in shared])
+    k = min(rel_a["runs_per_task"], rel_b["runs_per_task"])
+    return {
+        "n_tasks": len(shared),
+        "base": {"pass^1": rel_a["pass^1"], f"pass^{k}": rel_a.get(f"pass^{k}")},
+        "new": {"pass^1": rel_b["pass^1"], f"pass^{k}": rel_b.get(f"pass^{k}")},
+        "delta_pass^1": round(rel_b["pass^1"] - rel_a["pass^1"], 4),
+        "improved": {t: [round(a[t], 2), round(b[t], 2)] for t in better},
+        "regressed": {t: [round(a[t], 2), round(b[t], 2)] for t in worse},
+        "sign_test_p": round(sign_test_p_value(len(better), len(worse)), 4),
+    }

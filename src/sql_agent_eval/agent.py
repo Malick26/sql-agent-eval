@@ -74,6 +74,7 @@ class AgentResult:
     output_tokens: int
     latency_s: float
     submit_mode: str = "tool"  # see parse_final_output
+    nudged: bool = False  # v1: the agent was reminded once to call submit_answer
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -264,36 +265,71 @@ def parse_final_output(final_output: object) -> tuple[str, str, str, str]:
     return "no_submit", text, "", "none"
 
 
+NUDGE_MESSAGE = (
+    "You did not call the submit_answer tool. If you have not run your SQL query yet, run it "
+    "with run_sql first. Then call submit_answer now with the status, a short answer and the "
+    "final SQL query. Do not reply with plain text."
+)
+
+
+def nudge_enabled() -> bool:
+    load_dotenv()
+    return os.getenv("AGENT_NUDGE", "1") == "1"
+
+
 def ask(
     question: str,
     db_path: Path = DEFAULT_DB_PATH,
     model_name: str | None = None,
     max_turns: int = 12,
     on_event: Callable[[str], None] | None = None,
+    nudge: bool | None = None,
 ) -> AgentResult:
-    """Run the agent on one question and return the answer + cost/latency metrics."""
+    """Run the agent on one question and return the answer + cost/latency metrics.
+
+    v1 ("nudge", step 11): if the run ends WITHOUT a real submit_answer tool call, the
+    conversation is continued once with NUDGE_MESSAGE. Set AGENT_NUDGE=0 to get the v0 agent.
+    """
     agent = build_agent(model_name)
     name = model_name or model_name_from_env()
     ctx = AgentContext(db_path=Path(db_path))
+    nudge = nudge_enabled() if nudge is None else nudge
+    hooks = ProgressHooks(on_event) if on_event else None
 
+    status, answer, final_sql, submit_mode = "error", "", "", "none"
+    requests = tokens_in = tokens_out = 0
+    nudged = False
     start = time.perf_counter()
-    try:
-        hooks = ProgressHooks(on_event) if on_event else None
-        result = Runner.run_sync(agent, question, context=ctx, max_turns=max_turns, hooks=hooks)
-        status, answer, final_sql, submit_mode = parse_final_output(result.final_output)
-        usage = result.context_wrapper.usage
-        requests, tokens_in, tokens_out = (
-            usage.requests,
-            usage.input_tokens,
-            usage.output_tokens,
+
+    def run(agent_input) -> object:
+        nonlocal requests, tokens_in, tokens_out
+        result = Runner.run_sync(
+            agent, agent_input, context=ctx, max_turns=max_turns, hooks=hooks
         )
+        usage = result.context_wrapper.usage
+        requests += usage.requests
+        tokens_in += usage.input_tokens
+        tokens_out += usage.output_tokens
+        return result
+
+    try:
+        result = run(question)
+        status, answer, final_sql, submit_mode = parse_final_output(result.final_output)
+        if nudge and submit_mode != "tool":
+            nudged = True
+            if on_event:
+                on_event("No submit_answer tool call -> nudging the agent once")
+            follow_up = result.to_input_list() + [{"role": "user", "content": NUDGE_MESSAGE}]
+            second = parse_final_output(run(follow_up).final_output)
+            # take the new ending only if it is a real tool submit, or if the first had nothing
+            if second[3] == "tool" or (submit_mode == "none" and second[3] != "none"):
+                status, answer, final_sql, submit_mode = second
     except MaxTurnsExceeded:
-        status, answer, final_sql, submit_mode = "max_turns", "", "", "none"
-        requests = tokens_in = tokens_out = 0
-    except Exception as exc:  # LLM server down, bad tool call JSON, ...
-        status, answer, final_sql = "error", f"{type(exc).__name__}: {exc}", ""
-        submit_mode = "none"
-        requests = tokens_in = tokens_out = 0
+        if status == "error":
+            status, answer, final_sql, submit_mode = "max_turns", "", "", "none"
+    except Exception as exc:  # LLM server down, timeout, bad tool call JSON, ...
+        if submit_mode == "none":
+            status, answer, final_sql = "error", f"{type(exc).__name__}: {exc}", ""
 
     return AgentResult(
         question=question,
@@ -307,4 +343,5 @@ def ask(
         output_tokens=tokens_out,
         latency_s=round(time.perf_counter() - start, 2),
         submit_mode=submit_mode,
+        nudged=nudged,
     )

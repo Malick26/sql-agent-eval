@@ -7,12 +7,14 @@ import pytest
 
 from sql_agent_eval.agent import AgentResult
 from sql_agent_eval.evaluate import (
+    compare_runs,
     grade,
     load_records,
     pass_hat_k,
     reliability,
     results_match,
     run_eval,
+    sign_test_p_value,
     summarize,
     wilson_interval,
 )
@@ -199,3 +201,21 @@ def test_reliability_counts_tasks_not_runs():
     assert rel["pass^3"] == 0.5
     assert rel["flaky_tasks"] == ["b"]
     assert rel["always_fail"] == []
+
+
+def test_sign_test_p_value():
+    assert sign_test_p_value(0, 0) == 1.0
+    assert sign_test_p_value(6, 0) == pytest.approx(0.03125)
+    assert sign_test_p_value(3, 1) == pytest.approx(0.625)
+
+
+def test_compare_runs_is_paired_by_task():
+    base = [{"task_id": "a", "passed": False}, {"task_id": "b", "passed": True}]
+    new = [{"task_id": "a", "passed": True}, {"task_id": "b", "passed": True}]
+
+    result = compare_runs(base, new)
+
+    assert result["n_tasks"] == 2
+    assert result["delta_pass^1"] == 0.5
+    assert result["improved"] == {"a": [0.0, 1.0]}
+    assert result["regressed"] == {}

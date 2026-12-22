@@ -2,7 +2,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 10 / 16 done — baseline **pass^1 = 80% [63–90%]**, **pass^3 = 71%**, $0 on a laptop GPU; every failure labelled. Next: fix the biggest failure bucket (step 11).
+**Status:** Step 11 / 16 in progress — baseline **pass^1 = 80% [63–90%]**, **pass^3 = 71%**, $0 on a laptop GPU; every failure labelled. Now testing fix #1 (protocol "nudge") against that baseline.
 
 ---
 
@@ -32,7 +32,8 @@
 - [x] 8. Execution-based evaluator (success, latency, tokens, failure reasons)
 - [x] 9. Repeated runs (pass^k), confidence intervals, results table
 - [x] 10. Error taxonomy (every failed run labelled)
-- [ ] 11–16. Improvements, model comparison, CI gate, BigQuery, MCP, final report
+- [ ] 11. Eval-driven improvements, one change at a time (fix #1: protocol nudge, being measured)
+- [ ] 12–16. Model comparison, CI gate, BigQuery, MCP, final report
 
 ## Stack
 
@@ -150,6 +151,26 @@ Takeaways:
 - The 3 reasoning buckets of 3 runs are each **one task failing 3/3** → systematic, not noise; each needs context the agent never gets (date semantics, business rules, "today").
 - One change at a time in step 11, re-measured with the same 31 x 3 protocol, so each gain is attributable.
 
+### Improvements, one change at a time (step 11)
+
+Rule: **one change per version**, same 31 tasks x 3 runs, same model and temperature, compared **task by task** with the baseline (`sql-agent-eval compare`).
+
+| Version | Change | Targets | pass^1 | pass^3 | Compliance | p50 latency |
+|---|---|---|---|---|---|---|
+| v0 (baseline) | — | — | 80% | 71% | 49% | 139 s |
+| v1 | **Nudge**: if a run ends without calling `submit_answer`, continue the same conversation once with *"call submit_answer now"* | protocol (8 failed runs) | *running* | | | |
+
+Why a nudge and not `tool_choice="required"`:
+
+- `required` forces a tool call on *every* turn: the model can never stop by itself, which is a new failure mode (loops until `max_turns`).
+- The nudge only costs extra LLM calls on runs that already went wrong (the "nudged" rate is reported), and it can be switched off (`AGENT_NUDGE=0` = v0 agent).
+- The nudged answer is kept only if it is a real tool submit, or if the first ending had nothing usable, so a nudge cannot erase a good text answer.
+
+How a gain is judged:
+
+- Paired by task: for each task, pass rate before vs after. Count tasks that **improved** vs **regressed**.
+- **Exact sign test** on those counts (McNemar-style, for repeated runs): with 31 tasks, ~6 improved and 0 regressed is needed for p < 0.05. Smaller gains are reported as "not proven".
+
 ### How the measurement was fixed first (step 8)
 
 - The very first run scored **11/31 (35%)**, but most failures were *protocol* failures: the agent wrote `submit_answer(...)`, JSON or "Status: refused" **as text**, or left `sql_query` empty after a correct query.
@@ -184,7 +205,10 @@ uv run sql-agent-eval eval --limit 5      # quick check (~5 min)
 uv run sql-agent-eval eval                # full run, 31 tasks (~30-90 min on a laptop GPU)
 uv run sql-agent-eval rescore <run_id>    # re-grade a past run, no LLM calls
 uv run sql-agent-eval errors <run_id>     # check hand labels, error report + chart
+uv run sql-agent-eval compare <before_run_id> <after_run_id>   # paired before/after + sign test
 ```
+
+Agent versions are switched in `.env`: `AGENT_NUDGE=1` (v1, default) or `AGENT_NUDGE=0` (v0 baseline).
 
 ## Repo map
 
@@ -193,7 +217,7 @@ uv run sql-agent-eval errors <run_id>     # check hand labels, error report + ch
 - `src/sql_agent_eval/tools/schema.py` — schema tools: `list_tables`, `describe_table`, `sample_rows`, `distinct_values`
 - `src/sql_agent_eval/agent.py` — the agent (OpenAI Agents SDK + local LLM)
 - `src/sql_agent_eval/cli.py` — command line (`uv run sql-agent-eval --help`)
-- `tests/` — unit tests (database, SQL guard, schema tools, agent wiring — no LLM needed)
+- `tests/` — unit tests (database, SQL guard, schema tools, agent wiring — no LLM needed; `fake_llm.py` replays scripted LLM replies to test the nudge end to end)
 - `src/sql_agent_eval/tasks.py` — loads/validates tasks, computes gold results
 - `src/sql_agent_eval/evaluate.py` — scoring rules, eval loop (resumable), summary
 - `src/sql_agent_eval/errors.py` — error taxonomy, label checks, report + chart

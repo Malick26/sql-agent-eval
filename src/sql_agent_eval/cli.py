@@ -201,7 +201,7 @@ def _print_summary(raw_path: Path) -> None:
     console.print(f"failures: {summary['failure_reasons']}")
     console.print(
         f"tool-call compliance: {summary['tool_call_compliance']:.0%} "
-        f"(how runs ended: {summary['submit_modes']})"
+        f"(how runs ended: {summary['submit_modes']}) | nudged: {summary['nudge_rate']:.0%}"
     )
     console.print(f"Saved {raw_path} and {out}")
 
@@ -230,3 +230,31 @@ def errors_cmd(
     console.print(md_path.read_text(encoding="utf-8"), markup=False)
     chart = f" and {png}" if png else " (run `uv add matplotlib` for the chart)"
     console.print(f"Saved {md_path}{chart}")
+
+
+@app.command("compare")
+def compare_cmd(
+    base_run: Annotated[str, typer.Argument(help="Run id BEFORE the change.")],
+    new_run: Annotated[str, typer.Argument(help="Run id AFTER the change.")],
+) -> None:
+    """Paired before/after comparison of two runs (same tasks), with an exact sign test."""
+    import json
+
+    from sql_agent_eval.evaluate import RESULTS_DIR, compare_runs, load_records
+
+    base = load_records(RESULTS_DIR / "raw" / f"{base_run}.jsonl")
+    new = load_records(RESULTS_DIR / "raw" / f"{new_run}.jsonl")
+    result = compare_runs(base, new)
+    out = RESULTS_DIR / f"compare_{base_run}__vs__{new_run}.json"
+    out.write_text(json.dumps(result, indent=2), encoding="utf-8")
+
+    console.print(f"{result['n_tasks']} shared tasks")
+    console.print(f"before: {result['base']}")
+    console.print(f"after:  {result['new']}")
+    console.print(f"delta pass^1: {result['delta_pass^1']:+.0%}")
+    console.print(f"improved tasks ({len(result['improved'])}): {result['improved']}")
+    console.print(f"regressed tasks ({len(result['regressed'])}): {result['regressed']}")
+    p = result["sign_test_p"]
+    verdict = "significant at 5%" if p < 0.05 else "NOT significant at 5% (could be noise)"
+    console.print(f"sign test p = {p} -> {verdict}")
+    console.print(f"Saved {out}")
