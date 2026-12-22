@@ -190,6 +190,53 @@ def run_eval(
     return raw_path
 
 
+# ---------------------------------------------------------------- statistics
+
+
+def wilson_interval(successes: float, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson score interval for a success rate (better than +/- 1.96*SE on small n)."""
+    if n == 0:
+        return 0.0, 0.0
+    p = successes / n
+    denom = 1 + z**2 / n
+    center = (p + z**2 / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
+    return max(0.0, center - half), min(1.0, center + half)
+
+
+def pass_hat_k(successes: int, runs: int, k: int) -> float:
+    """tau-bench's pass^k for one task: chance that k runs drawn from `runs` ALL succeed."""
+    if k > runs:
+        raise ValueError("k cannot be larger than the number of runs")
+    return math.comb(successes, k) / math.comb(runs, k)
+
+
+def reliability(records: list[dict]) -> dict:
+    """pass^1 ... pass^k (k = runs per task), task-level 95% CI, and flaky tasks.
+
+    The CI uses n = number of TASKS, not number of runs: 3 runs of the same task are not
+    3 independent observations, so counting runs would make the interval look too narrow.
+    """
+    per_task: dict[str, list[bool]] = {}
+    for r in records:
+        per_task.setdefault(r["task_id"], []).append(bool(r["passed"]))
+    if not per_task:
+        return {}
+    k_max = min(len(v) for v in per_task.values())
+    n_tasks = len(per_task)
+
+    out: dict = {"n_tasks": n_tasks, "runs_per_task": k_max}
+    for k in range(1, k_max + 1):
+        out[f"pass^{k}"] = round(
+            sum(pass_hat_k(sum(v[:k_max]), k_max, k) for v in per_task.values()) / n_tasks, 4
+        )
+    low, high = wilson_interval(out["pass^1"] * n_tasks, n_tasks)
+    out["pass^1_ci95"] = [round(low, 4), round(high, 4)]
+    out["flaky_tasks"] = sorted(t for t, v in per_task.items() if 0 < sum(v[:k_max]) < k_max)
+    out["always_fail"] = sorted(t for t, v in per_task.items() if sum(v[:k_max]) == 0)
+    return out
+
+
 # ---------------------------------------------------------------- summary
 
 
@@ -211,7 +258,17 @@ def summarize(
     def rate(rows: list[dict]) -> dict:
         n = len(rows)
         passed = sum(r["passed"] for r in rows)
-        return {"n": n, "passed": passed, "success_rate": round(passed / n, 4) if n else 0.0}
+        rel = reliability(rows)
+        k = rel.get("runs_per_task", 1)
+        return {
+            "n": n,
+            "passed": passed,
+            "success_rate": round(passed / n, 4) if n else 0.0,
+            "n_tasks": rel.get("n_tasks", 0),
+            "pass^1": rel.get("pass^1", 0.0),
+            f"pass^{k}": rel.get(f"pass^{k}", 0.0),
+            "pass^1_ci95": rel.get("pass^1_ci95", [0.0, 0.0]),
+        }
 
     latencies = [r["latency_s"] for r in records]
     tokens_in = [r["input_tokens"] for r in records]
@@ -228,6 +285,7 @@ def summarize(
     return {
         "model": records[0]["model"] if records else "",
         "overall": rate(records),
+        "reliability": reliability(records),
         "by_category": {
             c: rate([r for r in records if r["category"] == c])
             for c in sorted({r["category"] for r in records})

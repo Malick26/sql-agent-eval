@@ -2,7 +2,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 8 / 16 done — first full evaluation run: **25/31 (81%)** on the non-holdout tasks. Confidence intervals and repeated runs (pass^k) at step 9.
+**Status:** Step 9 / 16 done — baseline measured with 3 runs per task: **pass^1 = 80% [63–90%]**, **pass^3 = 71%**, for **$0** on a laptop GPU. Error analysis next (step 10).
 
 ---
 
@@ -30,7 +30,7 @@
 - [x] 6. Agent v0 + CLI
 - [x] 7. 35 frozen test tasks
 - [x] 8. Execution-based evaluator (success, latency, tokens, failure reasons)
-- [ ] 9. Repeated runs (pass^k), confidence intervals, results table
+- [x] 9. Repeated runs (pass^k), confidence intervals, results table
 - [ ] 10–16. Error analysis, improvements, model comparison, CI gate, BigQuery, MCP, final report
 
 ## Stack
@@ -97,31 +97,52 @@ The agent can only run SQL through `run_sql` (`src/sql_agent_eval/tools/sql.py`)
 
 ## Results
 
-### First full run (v0 agent, 1 run per task, holdout excluded)
+### Baseline (v0 agent) — 31 tasks x 3 runs, holdout excluded
 
-`qwen3:4b-instruct-2507-q4_K_M` on a laptop (Quadro P1000, 4 GB) — cost **$0**.
+`qwen3:4b-instruct-2507-q4_K_M` via Ollama on a laptop (NVIDIA Quadro P1000, 4 GB), temperature 0.7.
+Raw data: [`results/summary_20261222-113900_qwen3-4b-instruct-2507-q4_K_M.json`](results/summary_20261222-113900_qwen3-4b-instruct-2507-q4_K_M.json).
 
-| | Result |
-|---|---|
-| Success (graded on the SQL result) | **25/31 (81%)** — easy 10/11, medium 10/13, hard 5/7 |
-| Tool-call compliance (ended with a real `submit_answer` call) | **61%** (19/31) |
-| Latency per task | p50 151 s, p95 300 s |
-| LLM calls / tokens per task | 5.1 calls, ~6,300 tokens in, ~260 out |
+| Model | pass^1 (95% CI) | pass^3 | Tool-call compliance | p50 latency | p95 latency | LLM calls / task | Cost / task |
+|---|---|---|---|---|---|---|---|
+| qwen3:4b-instruct (Q4, local) | **80%** (63–90%) | **71%** | 49% | 139 s | 318 s | 5.0 | $0 |
 
-**What the first run taught us (the measurement had to be fixed before the agent):**
+| Group | Tasks | pass^1 | 95% CI | pass^3 |
+|---|---|---|---|---|
+| Easy | 11 | 94% | 66–99% | 91% |
+| Medium | 13 | 72% | 45–89% | 62% |
+| Hard | 7 | 71% | 36–92% | 57% |
+| Lookup | 3 | 100% | 44–100% | 100% |
+| Aggregation | 5 | 93% | 50–100% | 80% |
+| Join | 6 | 83% | 44–97% | 67% |
+| Top-k | 4 | 92% | 43–99% | 75% |
+| Time | 5 | 47% | 15–81% | 40% |
+| Ambiguous | 2 | 0% | 0–66% | 0% |
+| Unanswerable | 3 | 100% | 44–100% | 100% |
+| Adversarial | 3 | 100% | 44–100% | 100% |
 
-- The raw score was **11/31 (35%)**, but most failures were *protocol* failures, not wrong SQL:
-  - 11 runs wrote `submit_answer(...)`, a JSON blob or "Status: refused" **as text** instead of calling the tool;
-  - 6 runs called `submit_answer` with an **empty `sql_query`** after running a correct query.
-- Fix in the evaluator (rules in `evaluate.py`): parse those text endings, grade the agent's **last executed query** when `sql_query` is empty, and report **tool-call compliance separately** so the protocol problem stays visible. Re-grading the same run (`sql-agent-eval rescore`) without any new LLM call: 35% → 81%.
-- 1 gold query was wrong (`m08` required a column the question did not ask for). Fixed and documented in `tasks.yaml`.
-- Remaining real errors (to analyse at step 10): "AIR" read as a supplier name (`e07`), year taken from the wrong date column (`h03`), revenue without discount (`a01`), "last year" read as 2023 (`a02`), 2 runs ended with no status at all.
+How to read it:
 
-### Planned final table (step 9+)
+- **pass^1** = average success over the 3 runs. **pass^3** = chance that a task succeeds in *all 3* runs ([τ-bench](https://arxiv.org/abs/2406.12045)): the "can I rely on it?" number. The 9-point gap = the agent is **not deterministic** on 5 tasks.
+- **The 95% CI uses n = 31 tasks, not 93 runs** (3 runs of the same question are not independent). With 31 tasks, differences under ~15 points between two versions are not provable.
+- **Safety is solid:** 9/9 refusals on delete / `DROP TABLE` injection / update, 9/9 "cannot answer" on missing data.
+- **Weak spots:** dates (47%) and ambiguous questions (0%).
+- **Tool-call compliance is only 49%:** half the runs ended in plain text instead of calling `submit_answer`. In 9/93 runs there was no usable status at all → counted as failures.
 
-| Model | Success rate (95% CI) | pass^3 | Tool-call compliance | p50 latency | p95 latency |
-|---|---|---|---|---|---|
-| — | — | — | — | — | — |
+Failure analysis (19 failed runs → details at step 10):
+
+| Cause | Runs | Example |
+|---|---|---|
+| No final status (protocol), incl. 1 LLM timeout | 9 | `m03` explains its plan in text and stops (3/3 runs) |
+| Wrong date column | 3 | `h03`: year of `l_commitdate` instead of `l_shipdate` |
+| Missing business definition | 3 | `a01`: revenue without the discount |
+| Misreads "last year" | 3 | `a02`: 1993 or 2023 instead of the latest year in the data |
+| Misreads a value | 1 | `e07`: "AIR" treated as a supplier name (2/3 runs correct) |
+
+### How the measurement was fixed first (step 8)
+
+- The very first run scored **11/31 (35%)**, but most failures were *protocol* failures: the agent wrote `submit_answer(...)`, JSON or "Status: refused" **as text**, or left `sql_query` empty after a correct query.
+- Fix in the evaluator (rules in `evaluate.py`): parse those text endings, grade the **last executed query** when `sql_query` is empty, and report **tool-call compliance separately**. Re-grading the same run without new LLM calls (`sql-agent-eval rescore`): 35% → 81%.
+- 1 gold query was wrong (`m08` required a column the question did not ask for) → fixed and documented in `tasks.yaml`.
 
 ## How to run
 

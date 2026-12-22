@@ -164,15 +164,32 @@ def _print_summary(raw_path: Path) -> None:
     out.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     o = summary["overall"]
-    table = Table(title=f"{summary['model']} - {o['passed']}/{o['n']} passed")
+    rel = summary["reliability"]
+    k = rel["runs_per_task"]
+    title = f"{summary['model']} - {rel['n_tasks']} tasks x {k} run(s)"
+    table = Table(title=title)
     table.add_column("group")
-    table.add_column("passed", justify="right")
-    table.add_column("success", justify="right")
+    table.add_column("tasks", justify="right")
+    table.add_column("pass^1", justify="right")
+    table.add_column("95% CI", justify="right")
+    if k > 1:
+        table.add_column(f"pass^{k}", justify="right")
+
+    def add(label: str, r: dict) -> None:
+        low, high = r["pass^1_ci95"]
+        cells = [label, str(r["n_tasks"]), f"{r['pass^1']:.0%}", f"{low:.0%}-{high:.0%}"]
+        if k > 1:
+            cells.append(f"{r[f'pass^{k}']:.0%}")
+        table.add_row(*cells)
+
     for label, block in [("difficulty", "by_difficulty"), ("category", "by_category")]:
         for name, r in summary[block].items():
-            table.add_row(f"{label}: {name}", f"{r['passed']}/{r['n']}", f"{r['success_rate']:.0%}")
-    table.add_row("[bold]overall[/bold]", f"{o['passed']}/{o['n']}", f"{o['success_rate']:.0%}")
+            add(f"{label}: {name}", r)
+    add("[bold]overall[/bold]", o)
     console.print(table)
+    if k > 1:
+        console.print(f"flaky tasks (pass sometimes): {rel['flaky_tasks']}")
+    console.print(f"always failing: {rel['always_fail']}")
     lat = summary["latency_s"]
     console.print(
         f"latency p50 {lat['p50']} s, p95 {lat['p95']} s | "

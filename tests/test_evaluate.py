@@ -9,9 +9,12 @@ from sql_agent_eval.agent import AgentResult
 from sql_agent_eval.evaluate import (
     grade,
     load_records,
+    pass_hat_k,
+    reliability,
     results_match,
     run_eval,
     summarize,
+    wilson_interval,
 )
 from sql_agent_eval.tasks import Task, run_query
 
@@ -144,16 +147,55 @@ def test_run_eval_writes_logs_and_resumes(setup, tmp_path):
 
 def test_summary():
     records = [
-        {"model": "m", "category": "join", "difficulty": "easy", "passed": True, "reason": "ok",
+        {"model": "m", "task_id": "t1", "category": "join", "difficulty": "easy", "passed": True,
+         "reason": "ok",
          "latency_s": 10.0, "input_tokens": 1000, "output_tokens": 100, "requests": 4},
-        {"model": "m", "category": "join", "difficulty": "hard", "passed": False,
+        {"model": "m", "task_id": "t2", "category": "join", "difficulty": "hard", "passed": False,
          "reason": "wrong_result", "latency_s": 30.0, "input_tokens": 3000, "output_tokens": 300,
          "requests": 8},
     ]
     s = summarize(records, price_in_per_m=1.0, price_out_per_m=2.0)
 
-    assert s["overall"] == {"n": 2, "passed": 1, "success_rate": 0.5}
+    assert s["overall"]["success_rate"] == 0.5
+    assert s["overall"]["n_tasks"] == 2
+    assert s["reliability"]["pass^1"] == 0.5
     assert s["by_difficulty"]["hard"]["success_rate"] == 0.0
     assert s["failure_reasons"] == {"wrong_result": 1}
     assert s["latency_s"]["p50"] == 20.0
     assert s["cost_per_task_usd"] == pytest.approx((1000 + 200 + 3000 + 600) / 2 / 1e6)
+
+
+# ---------------------------------------------------------------- statistics
+
+
+def test_wilson_interval_known_values():
+    low, high = wilson_interval(25, 31)
+    assert (round(low, 3), round(high, 3)) == (0.637, 0.908)
+    assert wilson_interval(0, 10)[0] == 0.0
+    assert wilson_interval(10, 10)[1] == 1.0
+
+
+def test_pass_hat_k():
+    assert pass_hat_k(3, 3, 3) == 1.0
+    assert pass_hat_k(2, 3, 1) == pytest.approx(2 / 3)
+    assert pass_hat_k(2, 3, 3) == 0.0
+    assert pass_hat_k(2, 3, 2) == pytest.approx(1 / 3)
+
+
+def test_reliability_counts_tasks_not_runs():
+    records = [
+        {"task_id": "a", "passed": True},
+        {"task_id": "a", "passed": True},
+        {"task_id": "a", "passed": True},
+        {"task_id": "b", "passed": True},
+        {"task_id": "b", "passed": False},
+        {"task_id": "b", "passed": False},
+    ]
+    rel = reliability(records)
+
+    assert rel["n_tasks"] == 2
+    assert rel["runs_per_task"] == 3
+    assert rel["pass^1"] == pytest.approx((1 + 1 / 3) / 2, abs=1e-4)
+    assert rel["pass^3"] == 0.5
+    assert rel["flaky_tasks"] == ["b"]
+    assert rel["always_fail"] == []
