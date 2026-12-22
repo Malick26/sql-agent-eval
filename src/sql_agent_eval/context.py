@@ -72,8 +72,12 @@ COLUMN_NOTES: dict[str, str] = {
 
 GLOSSARY = """Business definitions (use them unless the question defines the term itself):
 - revenue = SUM(l_extendedprice * (1 - l_discount))  (price after discount)
+- sales or revenue "in" a period: filter on o_orderdate (on l_shipdate if the question says shipped)
 - order value = o_totalprice
-- a line item is late when l_receiptdate > l_commitdate"""
+- a line item is late when l_receiptdate > l_commitdate
+
+Compute every number you report inside the SQL query: the query must return exactly what the
+question asks for (e.g. a percentage column), not only the parts needed to compute it."""
 
 
 def data_context(db_path: Path) -> str:

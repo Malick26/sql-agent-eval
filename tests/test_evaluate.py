@@ -122,6 +122,24 @@ def test_empty_sql_falls_back_to_last_query_run(setup):
     assert grade(task, result, db, gold_dir).passed
 
 
+def test_submitted_sql_with_stray_brace_is_graded_by_the_query_that_ran(setup):
+    # real v2 output: the query ran fine, the submitted copy ended with "}"
+    db, gold_dir, task, _ = setup
+    ran = "SELECT count(*) AS c FROM numbers"
+    result = fake_result(sql=ran + "}")
+    result.queries = [ran]
+
+    assert grade(task, result, db, gold_dir).passed
+
+
+def test_broken_sql_that_never_ran_is_still_an_error(setup):
+    db, gold_dir, task, _ = setup
+    result = fake_result(sql="SELECT count(*) AS c FROM numbers}")
+    result.queries = ["SELECT 1"]
+
+    assert grade(task, result, db, gold_dir).reason == "sql_error"
+
+
 def test_grade_status(setup):
     db, gold_dir, task, refuse = setup
     assert grade(task, fake_result(status="refused"), db, gold_dir).reason == "wrong_status"

@@ -169,6 +169,22 @@ v1 vs v0, task by task ([`results/compare_…json`](results/compare_20261222-113
 - **Cost of the fix:** +0.7 LLM calls per task (5.0 → 5.7), p50 latency 139 s → 154 s (+11%), a full run 3.9 h → 4.5 h.
 - **What is left (11 failed runs)** is reasoning, not protocol: `h03` wrong date column 3/3, `a02` "last year" 3/3, `a01` revenue without discount 2/3, `e07` "0 AIR shipments" 2/3, `m08` 1 answer with made-up names and no SQL run.
 
+v2 first check — only the 5 target tasks x 3 runs (run `20261222-212027_v2_…`):
+
+| Task | Problem in v1 | v1 | v2 | What happened |
+|---|---|---|---|---|
+| `e07` AIR shipments | "AIR" read as a supplier name | 1/3 | **3/3** | column note lists the ship modes |
+| `m08` top suppliers | made-up names, no SQL | 2/3 | **3/3** | guard + nudge: SQL always run |
+| `a02` "last year" | 1993 / 2022 / 2023 | 0/3 | **3/3** | date range → "1997" every time, and the answer says so |
+| `a01` revenue 1994 | discount ignored | 1/3 | 2/3 | discount now always applied; 1 run filtered on the *commit* date |
+| `h03` late share | wrong date column | 0/3 | 1/3 | right column 3/3, but 2 runs returned counts, not the percentage asked |
+| **Total** | | **4/15** | **12/15** | |
+
+Two more things found while reading the 15 runs:
+
+- **Grader bug (measurement, not agent):** in 2 `a02` runs the query ran fine and the answer was right, but the *copy* sent to `submit_answer` ended with a stray `}` → graded as `sql_error`. Fix: if the submitted SQL fails and equals a query that really ran (ignoring spaces and trailing `;` `}`), grade the query that ran. Rescoring every older run changes **nothing** for v0 and v1 (74/93 and 82/93), so the comparison stays fair. Only those 2 v2 runs flip.
+- **2 last prompt lines for v2** (generic, not per question): "sales in a period = by order date (ship date if the question says shipped)" and "compute every number inside SQL and return exactly what is asked". They target the `a01` and `h03` misses. They are checked by the full run, not by another 5-task run.
+
 Why v2 bundles several fixes (exception to "one change per version"):
 
 - A full 31 x 3 run takes **~4.5 h** on this laptop. 3 separate versions = 13 h of runs.

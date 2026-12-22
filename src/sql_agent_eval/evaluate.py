@@ -102,6 +102,11 @@ def load_gold(task: Task, gold_dir: Path = DEFAULT_GOLD_DIR) -> list[dict]:
     return payload["results"]
 
 
+def _normalize_sql(sql: str) -> str:
+    """Whitespace-insensitive SQL text, without trailing ; } ) junk (for matching only)."""
+    return " ".join(sql.split()).rstrip(" ;}")
+
+
 def grade(
     task: Task,
     result: AgentResult,
@@ -118,6 +123,11 @@ def grade(
         return Grade(False, "no_sql")
 
     output = sql_tools.run_sql(sql, db_path=db_path)
+    if output.startswith("Error:"):
+        # Copy slip: the submitted text = a query the agent really ran + stray characters
+        # (seen: a trailing "}"). Grade the query that ran, i.e. the one behind the answer.
+        ran = [q for q in result.queries if _normalize_sql(q) == _normalize_sql(sql)]
+        output = sql_tools.run_sql(ran[-1], db_path=db_path) if ran else output
     if output.startswith("Error:"):
         return Grade(False, "sql_error")
     agent_result = json.loads(output)
