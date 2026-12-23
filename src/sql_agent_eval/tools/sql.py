@@ -9,7 +9,7 @@ from pathlib import Path
 import duckdb
 import sqlglot
 from sqlglot import exp
-from sqlglot.errors import ParseError
+from sqlglot.errors import SqlglotError
 
 from sql_agent_eval.db import DEFAULT_DB_PATH
 
@@ -24,7 +24,7 @@ class QueryRejectedError(ValueError):
 def _validate_query(query: str) -> exp.Query:
     try:
         statements = sqlglot.parse(query, dialect="duckdb")
-    except ParseError as exc:
+    except SqlglotError as exc:  # ParseError, and TokenError (e.g. a quote never closed)
         raise ValueError(f"invalid SQL: {exc}") from exc
 
     if len(statements) != 1:

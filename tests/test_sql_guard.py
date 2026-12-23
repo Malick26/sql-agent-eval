@@ -79,3 +79,10 @@ def test_cannot_read_files_from_disk(query_db, tmp_path, reader):
 
     assert result.startswith("Error:")
     assert "super-secret" not in result
+
+
+def test_unclosed_quote_is_an_error_not_a_crash(tmp_path):
+    # real agent output (v2 full run): the string '1993-04-0 was never closed
+    result = run_sql("SELECT 1 WHERE DATE '1993-01-01' < '1993-04-0", db_path=tmp_path / "x.duckdb")
+
+    assert result.startswith("Error: invalid SQL")
