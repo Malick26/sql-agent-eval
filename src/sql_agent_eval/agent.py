@@ -261,6 +261,11 @@ _JSON_RE = re.compile(r"\{[^{}]*\"status\"[^{}]*\}", re.DOTALL)
 _STATUS_RE = re.compile(r"status\W{0,3}(answered|cannot_answer|refused)", re.IGNORECASE)
 _SQL_RE = re.compile(r"sql_query\W{0,3}\"((?:[^\"\\]|\\.)*)\"", re.DOTALL)
 _ANSWER_RE = re.compile(r"answer\W{0,3}\"((?:[^\"\\]|\\.)*)\"", re.DOTALL)
+_POSITIONAL_CALL_RE = re.compile(  # submit_answer("answered", "the answer", "SELECT ...")
+    r"submit_answer\(\s*\"(answered|cannot_answer|refused)\"\s*,\s*\"((?:[^\"\\]|\\.)*)\""
+    r"(?:\s*,\s*\"((?:[^\"\\]|\\.)*)\")?",
+    re.DOTALL,
+)
 
 
 def parse_final_output(final_output: object) -> tuple[str, str, str, str]:
@@ -289,6 +294,11 @@ def parse_final_output(final_output: object) -> tuple[str, str, str, str]:
         if data.get("status") in _STATUSES:
             sql = data.get("sql_query") or data.get("sql") or ""
             return data["status"], data.get("answer", text), sql, "text_json"
+
+    positional = _POSITIONAL_CALL_RE.search(text)
+    if positional:
+        status, answer, sql = positional.groups()
+        return status, answer, (sql or "").replace('\\"', '"'), "text_call"
 
     status_match = _STATUS_RE.search(text)
     if "submit_answer" in text and status_match:

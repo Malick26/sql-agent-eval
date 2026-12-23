@@ -2,7 +2,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 11 / 16 in progress — fix #1 (protocol nudge): **pass^1 80% → 88%**, **pass^3 71% → 84%**, tool-call compliance 49% → 92%, 0 regressions, $0 on a laptop GPU. Now testing fix #2 (data context: what columns mean, business definitions, date range).
+**Status:** Step 11 / 16 done — 2 measured fixes took the agent from **pass^1 80% → 97%** and **pass^3 71% → 97%** (+17 points, 95% CI +5 to +30), $0 on a laptop GPU. Cost: latency +42%, and 1 task regressed (documented). Next: model comparison (step 12).
 
 ---
 
@@ -32,7 +32,7 @@
 - [x] 8. Execution-based evaluator (success, latency, tokens, failure reasons)
 - [x] 9. Repeated runs (pass^k), confidence intervals, results table
 - [x] 10. Error taxonomy (every failed run labelled)
-- [ ] 11. Eval-driven improvements, one change at a time (fix #1 protocol nudge: +9 points; fix #2 data context: being measured)
+- [x] 11. Eval-driven improvements: v1 protocol nudge, v2 data context, paired comparison
 - [ ] 12–16. Model comparison, CI gate, BigQuery, MCP, final report
 
 ## Stack
@@ -151,58 +151,44 @@ Takeaways:
 - The 3 reasoning buckets of 3 runs are each **one task failing 3/3** → systematic, not noise; each needs context the agent never gets (date semantics, business rules, "today").
 - One change at a time in step 11, re-measured with the same 31 x 3 protocol, so each gain is attributable.
 
-### Improvements, one change at a time (step 11)
+### Improvements, measured (step 11)
 
-Rule: **one change per version**, same 31 tasks x 3 runs, same model and temperature, compared **task by task** with the baseline (`sql-agent-eval compare`).
+Same 31 tasks x 3 runs, same model, temperature 0.7, compared **task by task** (`sql-agent-eval compare`). All runs re-graded with the final scoring rules (`rescore`).
 
-| Version | Change | Targets | pass^1 | pass^3 | Compliance | p50 latency |
+| Version | Change | pass^1 (95% CI) | pass^3 | Compliance | p50 latency | Full run |
 |---|---|---|---|---|---|---|
-| v0 (baseline) | — | — | 80% | 71% | 49% | 139 s |
-| v1 | **Nudge**: if a run ends without calling `submit_answer`, continue the same conversation once with *"call submit_answer now"* | protocol (8 failed runs) | **88%** (72–95%) | **84%** | 92% | 154 s |
-| v2 | **Data context**: column notes in `describe_table`, a 3-line business glossary, the data's date range ("today" = last order date) + refuse `answered` when no SQL was run | `h03` date column, `a01` revenue, `a02` "last year", `e07` AIR, `m08` made-up answer | *running* | | | |
+| v0 | baseline | 80% (63–90%) | 71% | 49% | 139 s | 3.9 h |
+| v1 | + **nudge**: one reminder when the run ends without calling `submit_answer` | 88% (72–95%) | 84% | 92% | 154 s | 4.5 h |
+| v2 | + **data context**: column notes in `describe_table`, 4-line business glossary, data date range ("today" = last order date), 2 answer rules, no "answered" without SQL | **97%** (84–99%) | **97%** | 82% | 197 s | 5.8 h |
 
-v1 vs v0, task by task ([`results/compare_…json`](results/compare_20261222-113900_qwen3-4b-instruct-2507-q4_K_M__vs__20261222-155807_qwen3-4b-instruct-2507-q4_K_M.json), raw summary [`results/summary_20261222-155807_…json`](results/summary_20261222-155807_qwen3-4b-instruct-2507-q4_K_M.json)):
+Is each gain real? (paired by task; [v0→v1](results/compare_20261222-113900_qwen3-4b-instruct-2507-q4_K_M_rescored__vs__20261222-155807_qwen3-4b-instruct-2507-q4_K_M_rescored.json), [v1→v2](results/compare_20261222-155807_qwen3-4b-instruct-2507-q4_K_M_rescored__vs__20261222-221807_v2_qwen3-4b-instruct-2507-q4_K_M_rescored.json), [v0→v2](results/compare_20261222-113900_qwen3-4b-instruct-2507-q4_K_M_rescored__vs__20261222-221807_v2_qwen3-4b-instruct-2507-q4_K_M_rescored.json))
 
-- **5 tasks improved, 0 regressed**: `m03` 0/3 → 3/3, `h01` 1/3 → 3/3, `h07` and `m05` 2/3 → 3/3, `a01` 0/3 → 1/3.
-- **Exact sign test p = 0.06**: a clear trend, but **not proven at the 5% level** with 31 tasks (6/0 would be needed). `a01` is very likely luck: its answer still ignores the discount (see below).
-- **The fix works where it was aimed:** protocol failures 8 → 0 "no usable status". 40/93 runs were nudged; 34 of them then passed.
-- **Cost of the fix:** +0.7 LLM calls per task (5.0 → 5.7), p50 latency 139 s → 154 s (+11%), a full run 3.9 h → 4.5 h.
-- **What is left (11 failed runs)** is reasoning, not protocol: `h03` wrong date column 3/3, `a02` "last year" 3/3, `a01` revenue without discount 2/3, `e07` "0 AIR shipments" 2/3, `m08` 1 answer with made-up names and no SQL run.
+| Comparison | Δ pass^1 | 95% CI (paired bootstrap over tasks) | Tasks improved / regressed | Sign test p | Verdict |
+|---|---|---|---|---|---|
+| v0 → v1 | +9 pts | +2 to +17 | 5 / 0 | 0.06 | likely, not proven by the sign test |
+| v1 → v2 | +9 pts | −3 to +22 | 5 / 1 | 0.22 | **not proven alone** |
+| v0 → v2 | **+17 pts** | **+5 to +30** | 8 / 1 | **0.04** | **proven at 5%** |
 
-v2 first check — only the 5 target tasks x 3 runs (run `20261222-212027_v2_…`):
+What changed, task by task:
 
-| Task | Problem in v1 | v1 | v2 | What happened |
-|---|---|---|---|---|
-| `e07` AIR shipments | "AIR" read as a supplier name | 1/3 | **3/3** | column note lists the ship modes |
-| `m08` top suppliers | made-up names, no SQL | 2/3 | **3/3** | guard + nudge: SQL always run |
-| `a02` "last year" | 1993 / 2022 / 2023 | 0/3 | **3/3** | date range → "1997" every time, and the answer says so |
-| `a01` revenue 1994 | discount ignored | 1/3 | 2/3 | discount now always applied; 1 run filtered on the *commit* date |
-| `h03` late share | wrong date column | 0/3 | 1/3 | right column 3/3, but 2 runs returned counts, not the percentage asked |
-| **Total** | | **4/15** | **12/15** | |
+- **Fixed by v1 (protocol):** `m03` 0/3 → 3/3, `h01` 1/3 → 3/3, `h07`, `m05` 2/3 → 3/3.
+- **Fixed by v2 (context):** `a01` revenue (discount + order date) 1/3 → 3/3, `h03` late share (ship date + % in SQL) 0/3 → 3/3, `a02` "last year" 0/3 → 3/3 (always 1997, and says so), `e07` AIR = ship mode 1/3 → 3/3, `m08` no more made-up answer 2/3 → 3/3.
+- **Regression (v2): `h01` 3/3 → 0/3.** The agent grouped by *nation* (25 rows) instead of *region* (5), then one LLM call ran past the 300 s timeout (13–15 min per run). Likely cause: the longer prompt + a 25-row result in an already long conversation. Not fixed: noted as a known limit.
+- **Price of v2:** prompt tokens +8%, p50 latency +28% vs v1, a full run 5.8 h. Compliance went down 92% → 82% only because refusals and "cannot answer" now end in plain text (11 runs, all graded correct by the lenient parser).
 
-Two more things found while reading the 15 runs:
+How the versions were built:
 
-- **Grader bug (measurement, not agent):** in 2 `a02` runs the query ran fine and the answer was right, but the *copy* sent to `submit_answer` ended with a stray `}` → graded as `sql_error`. Fix: if the submitted SQL fails and equals a query that really ran (ignoring spaces and trailing `;` `}`), grade the query that ran. Rescoring every older run changes **nothing** for v0 and v1 (74/93 and 82/93), so the comparison stays fair. Only those 2 v2 runs flip.
-- **2 last prompt lines for v2** (generic, not per question): "sales in a period = by order date (ship date if the question says shipped)" and "compute every number inside SQL and return exactly what is asked". They target the `a01` and `h03` misses. They are checked by the full run, not by another 5-task run.
+- **v1, nudge and not `tool_choice="required"`:** `required` forces a tool call every turn, so the model can never stop on its own (new failure mode: loops to `max_turns`). The nudged answer is kept only if it is a real tool submit, or if the first ending had nothing usable.
+- **v2 bundles small parts** (exception to "one change per version"): a full run takes 4.5–6 h on this laptop. Each part targets different tasks, so a gain still points to one part. Order: 5 target tasks x 3 first (4/15 → 12/15), then one full run.
+- **Overfitting guard:** the context describes the *database* (like a data dictionary), never a question. 4 holdout tasks are still unseen and will be scored once, at the end (step 16).
+- **Switch:** `AGENT_VERSION=v0|v1|v2` in `.env`; the run id includes the version.
 
-Why v2 bundles several fixes (exception to "one change per version"):
+Measurement fixes found on the way (same family as step 8, applied to **all** runs by `rescore`):
 
-- A full 31 x 3 run takes **~4.5 h** on this laptop. 3 separate versions = 13 h of runs.
-- Each part targets **different tasks** (dates → `h03`/`a02`, glossary → `a01`, column notes → `e07`, no-SQL guard → `m08`), so a gain on one task still points to one part.
-- Protocol: first run **only the 5 target tasks x 3** (~45 min) to see if they are fixed, then **one full 31 x 3 run** to catch regressions on the other 26.
-- Risk: **overfitting the eval** (writing context that only helps these questions). Rules followed: the context describes the *database* (like a real data dictionary), never a question; the 4 holdout tasks are still unseen and will show if the gain is real (step 16).
-- Side fix: the `a01` note in `tasks.yaml` said "with or without discount" but no gold accepted "without". The note now matches the golds (golds unchanged).
-
-Why a nudge and not `tool_choice="required"`:
-
-- `required` forces a tool call on *every* turn: the model can never stop by itself, which is a new failure mode (loops until `max_turns`).
-- The nudge only costs extra LLM calls on runs that already went wrong (the "nudged" rate is reported), and it can be switched off (`AGENT_NUDGE=0` = v0 agent).
-- The nudged answer is kept only if it is a real tool submit, or if the first ending had nothing usable, so a nudge cannot erase a good text answer.
-
-How a gain is judged:
-
-- Paired by task: for each task, pass rate before vs after. Count tasks that **improved** vs **regressed**.
-- **Exact sign test** on those counts (McNemar-style, for repeated runs): with 31 tasks, ~6 improved and 0 regressed is needed for p < 0.05. Smaller gains are reported as "not proven".
+- The submitted SQL differs from a query that really ran only by trailing characters (an extra `}`, a lost closing `'`) → grade the query that ran.
+- `submit_answer("answered", "…", "SELECT …")` written as text with positional arguments → parsed like the keyword version.
+- Effect: v0 74/93 and v1 82/93 **unchanged**; v2 88 → 90/93 (1 `a02` run, 1 `m06` run).
+- Bugs fixed in the tools: an unclosed quote in SQL crashed the whole eval (sqlglot `TokenError` not caught) → now a normal "invalid SQL" error. The `a01` note in `tasks.yaml` contradicted its golds → note fixed, golds unchanged.
 
 ### How the measurement was fixed first (step 8)
 

@@ -97,3 +97,19 @@ def test_agent_version_from_env(monkeypatch):
     monkeypatch.setenv("AGENT_VERSION", "v9")
     with pytest.raises(ValueError):
         agent_version_from_env()
+
+
+def test_parse_positional_submit_written_as_text():
+    # real v2 output: explanation, then the call written as text with positional arguments
+    text = (
+        "The average order value last year (1997) was $141,616.18.\n\n"
+        'submit_answer("answered", "The average order value was $141,616.18.", '
+        '"SELECT AVG(o_totalprice) FROM orders WHERE year(o_orderdate) = 1997;")'
+    )
+
+    assert parse_final_output(text) == (
+        "answered",
+        "The average order value was $141,616.18.",
+        "SELECT AVG(o_totalprice) FROM orders WHERE year(o_orderdate) = 1997;",
+        "text_call",
+    )

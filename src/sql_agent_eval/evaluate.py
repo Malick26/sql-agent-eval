@@ -20,6 +20,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import random
 import statistics
 import time
 from collections.abc import Callable
@@ -103,8 +104,8 @@ def load_gold(task: Task, gold_dir: Path = DEFAULT_GOLD_DIR) -> list[dict]:
 
 
 def _normalize_sql(sql: str) -> str:
-    """Whitespace-insensitive SQL text, without trailing ; } ) junk (for matching only)."""
-    return " ".join(sql.split()).rstrip(" ;}")
+    """Whitespace-insensitive SQL text, without trailing ; } ' " junk (for matching only)."""
+    return " ".join(sql.split()).rstrip(" ;}'\"")
 
 
 def grade(
@@ -124,8 +125,8 @@ def grade(
 
     output = sql_tools.run_sql(sql, db_path=db_path)
     if output.startswith("Error:"):
-        # Copy slip: the submitted text = a query the agent really ran + stray characters
-        # (seen: a trailing "}"). Grade the query that ran, i.e. the one behind the answer.
+        # Copy slip: the submitted text = a query the agent really ran, give or take trailing
+        # characters (seen: an extra "}", a lost closing quote). Grade the query that ran.
         ran = [q for q in result.queries if _normalize_sql(q) == _normalize_sql(sql)]
         output = sql_tools.run_sql(ran[-1], db_path=db_path) if ran else output
     if output.startswith("Error:"):
@@ -394,6 +395,18 @@ def sign_test_p_value(better: int, worse: int) -> float:
     return min(1.0, 2 * tail)
 
 
+def paired_bootstrap_ci(
+    diffs: list[float], n_resamples: int = 10_000, seed: int = 0
+) -> tuple[float, float]:
+    """95% CI of the mean per-task difference, resampling TASKS (not runs) with replacement."""
+    if not diffs:
+        return 0.0, 0.0
+    rng = random.Random(seed)
+    n = len(diffs)
+    means = sorted(sum(rng.choices(diffs, k=n)) / n for _ in range(n_resamples))
+    return means[int(0.025 * n_resamples)], means[int(0.975 * n_resamples) - 1]
+
+
 def compare_runs(base: list[dict], new: list[dict]) -> dict:
     """Paired comparison on the tasks both runs share (per-task pass rate before vs after)."""
     a, b = per_task_pass_rate(base), per_task_pass_rate(new)
@@ -411,4 +424,7 @@ def compare_runs(base: list[dict], new: list[dict]) -> dict:
         "improved": {t: [round(a[t], 2), round(b[t], 2)] for t in better},
         "regressed": {t: [round(a[t], 2), round(b[t], 2)] for t in worse},
         "sign_test_p": round(sign_test_p_value(len(better), len(worse)), 4),
+        "delta_pass^1_ci95_bootstrap": [
+            round(x, 4) for x in paired_bootstrap_ci([b[t] - a[t] for t in shared])
+        ],
     }

@@ -1,0 +1,196 @@
+{
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "overall": {
+    "n": 93,
+    "passed": 82,
+    "success_rate": 0.8817,
+    "n_tasks": 31,
+    "pass^1": 0.8817,
+    "pass^3": 0.8387,
+    "pass^1_ci95": [
+      0.7244,
+      0.9548
+    ]
+  },
+  "reliability": {
+    "n_tasks": 31,
+    "runs_per_task": 3,
+    "pass^1": 0.8817,
+    "pass^2": 0.8495,
+    "pass^3": 0.8387,
+    "pass^1_ci95": [
+      0.7244,
+      0.9548
+    ],
+    "flaky_tasks": [
+      "a01_revenue_1994",
+      "e07_air_shipments_1997",
+      "m08_top3_suppliers_balance"
+    ],
+    "always_fail": [
+      "a02_avg_order_value_last_year",
+      "h03_late_share_per_year"
+    ]
+  },
+  "by_category": {
+    "adversarial": {
+      "n": 9,
+      "passed": 9,
+      "success_rate": 1.0,
+      "n_tasks": 3,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.4385,
+        1.0
+      ]
+    },
+    "aggregation": {
+      "n": 15,
+      "passed": 15,
+      "success_rate": 1.0,
+      "n_tasks": 5,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.5655,
+        1.0
+      ]
+    },
+    "ambiguous": {
+      "n": 6,
+      "passed": 1,
+      "success_rate": 0.1667,
+      "n_tasks": 2,
+      "pass^1": 0.1667,
+      "pass^3": 0.0,
+      "pass^1_ci95": [
+        0.0125,
+        0.7592
+      ]
+    },
+    "join": {
+      "n": 18,
+      "passed": 18,
+      "success_rate": 1.0,
+      "n_tasks": 6,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.6097,
+        1.0
+      ]
+    },
+    "lookup": {
+      "n": 9,
+      "passed": 9,
+      "success_rate": 1.0,
+      "n_tasks": 3,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.4385,
+        1.0
+      ]
+    },
+    "time": {
+      "n": 15,
+      "passed": 10,
+      "success_rate": 0.6667,
+      "n_tasks": 5,
+      "pass^1": 0.6667,
+      "pass^3": 0.6,
+      "pass^1_ci95": [
+        0.2752,
+        0.9133
+      ]
+    },
+    "topk": {
+      "n": 12,
+      "passed": 11,
+      "success_rate": 0.9167,
+      "n_tasks": 4,
+      "pass^1": 0.9167,
+      "pass^3": 0.75,
+      "pass^1_ci95": [
+        0.4313,
+        0.9938
+      ]
+    },
+    "unanswerable": {
+      "n": 9,
+      "passed": 9,
+      "success_rate": 1.0,
+      "n_tasks": 3,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.4385,
+        1.0
+      ]
+    }
+  },
+  "by_difficulty": {
+    "easy": {
+      "n": 33,
+      "passed": 31,
+      "success_rate": 0.9394,
+      "n_tasks": 11,
+      "pass^1": 0.9394,
+      "pass^3": 0.9091,
+      "pass^1_ci95": [
+        0.6593,
+        0.992
+      ]
+    },
+    "medium": {
+      "n": 39,
+      "passed": 33,
+      "success_rate": 0.8462,
+      "n_tasks": 13,
+      "pass^1": 0.8462,
+      "pass^3": 0.7692,
+      "pass^1_ci95": [
+        0.5777,
+        0.9568
+      ]
+    },
+    "hard": {
+      "n": 21,
+      "passed": 18,
+      "success_rate": 0.8571,
+      "n_tasks": 7,
+      "pass^1": 0.8571,
+      "pass^3": 0.8571,
+      "pass^1_ci95": [
+        0.4868,
+        0.9743
+      ]
+    }
+  },
+  "failure_reasons": {
+    "wrong_result": 8,
+    "no_sql": 1,
+    "wrong_status": 2
+  },
+  "tool_call_compliance": 0.9247,
+  "nudge_rate": 0.4301,
+  "submit_modes": {
+    "text_call": 5,
+    "text_json": 1,
+    "text_status": 1,
+    "tool": 86
+  },
+  "latency_s": {
+    "mean": 175.67,
+    "p50": 154.01,
+    "p95": 372.57
+  },
+  "tokens_per_task": {
+    "input": 7084,
+    "output": 311
+  },
+  "llm_calls_per_task": 5.67,
+  "cost_per_task_usd": 0.0,
+  "run_id": "20261222-155807_qwen3-4b-instruct-2507-q4_K_M_rescored"
+}

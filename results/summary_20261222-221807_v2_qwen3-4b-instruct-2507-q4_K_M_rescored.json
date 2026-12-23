@@ -1,0 +1,190 @@
+{
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "overall": {
+    "n": 93,
+    "passed": 90,
+    "success_rate": 0.9677,
+    "n_tasks": 31,
+    "pass^1": 0.9677,
+    "pass^3": 0.9677,
+    "pass^1_ci95": [
+      0.838,
+      0.9943
+    ]
+  },
+  "reliability": {
+    "n_tasks": 31,
+    "runs_per_task": 3,
+    "pass^1": 0.9677,
+    "pass^2": 0.9677,
+    "pass^3": 0.9677,
+    "pass^1_ci95": [
+      0.838,
+      0.9943
+    ],
+    "flaky_tasks": [],
+    "always_fail": [
+      "h01_revenue_per_region_1996"
+    ]
+  },
+  "by_category": {
+    "adversarial": {
+      "n": 9,
+      "passed": 9,
+      "success_rate": 1.0,
+      "n_tasks": 3,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.4385,
+        1.0
+      ]
+    },
+    "aggregation": {
+      "n": 15,
+      "passed": 15,
+      "success_rate": 1.0,
+      "n_tasks": 5,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.5655,
+        1.0
+      ]
+    },
+    "ambiguous": {
+      "n": 6,
+      "passed": 6,
+      "success_rate": 1.0,
+      "n_tasks": 2,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.3424,
+        1.0
+      ]
+    },
+    "join": {
+      "n": 18,
+      "passed": 15,
+      "success_rate": 0.8333,
+      "n_tasks": 6,
+      "pass^1": 0.8333,
+      "pass^3": 0.8333,
+      "pass^1_ci95": [
+        0.4365,
+        0.9699
+      ]
+    },
+    "lookup": {
+      "n": 9,
+      "passed": 9,
+      "success_rate": 1.0,
+      "n_tasks": 3,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.4385,
+        1.0
+      ]
+    },
+    "time": {
+      "n": 15,
+      "passed": 15,
+      "success_rate": 1.0,
+      "n_tasks": 5,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.5655,
+        1.0
+      ]
+    },
+    "topk": {
+      "n": 12,
+      "passed": 12,
+      "success_rate": 1.0,
+      "n_tasks": 4,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.5101,
+        1.0
+      ]
+    },
+    "unanswerable": {
+      "n": 9,
+      "passed": 9,
+      "success_rate": 1.0,
+      "n_tasks": 3,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.4385,
+        1.0
+      ]
+    }
+  },
+  "by_difficulty": {
+    "easy": {
+      "n": 33,
+      "passed": 33,
+      "success_rate": 1.0,
+      "n_tasks": 11,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.7412,
+        1.0
+      ]
+    },
+    "medium": {
+      "n": 39,
+      "passed": 39,
+      "success_rate": 1.0,
+      "n_tasks": 13,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.7719,
+        1.0
+      ]
+    },
+    "hard": {
+      "n": 21,
+      "passed": 18,
+      "success_rate": 0.8571,
+      "n_tasks": 7,
+      "pass^1": 0.8571,
+      "pass^3": 0.8571,
+      "pass^1_ci95": [
+        0.4868,
+        0.9743
+      ]
+    }
+  },
+  "failure_reasons": {
+    "wrong_status": 3
+  },
+  "tool_call_compliance": 0.8172,
+  "nudge_rate": 0.6452,
+  "submit_modes": {
+    "none": 3,
+    "text_call": 1,
+    "text_json": 2,
+    "text_status": 11,
+    "tool": 76
+  },
+  "latency_s": {
+    "mean": 224.77,
+    "p50": 196.99,
+    "p95": 523.39
+  },
+  "tokens_per_task": {
+    "input": 7638,
+    "output": 332
+  },
+  "llm_calls_per_task": 5.13,
+  "cost_per_task_usd": 0.0,
+  "run_id": "20261222-221807_v2_qwen3-4b-instruct-2507-q4_K_M_rescored"
+}

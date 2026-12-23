@@ -1,0 +1,57 @@
+{
+  "n_tasks": 31,
+  "base": {
+    "pass^1": 0.7957,
+    "pass^3": 0.7097
+  },
+  "new": {
+    "pass^1": 0.9677,
+    "pass^3": 0.9677
+  },
+  "delta_pass^1": 0.172,
+  "improved": {
+    "a01_revenue_1994": [
+      0.0,
+      1.0
+    ],
+    "a02_avg_order_value_last_year": [
+      0.0,
+      1.0
+    ],
+    "e07_air_shipments_1997": [
+      0.33,
+      1.0
+    ],
+    "h03_late_share_per_year": [
+      0.0,
+      1.0
+    ],
+    "h07_parts_never_ordered": [
+      0.67,
+      1.0
+    ],
+    "m03_orders_per_year": [
+      0.0,
+      1.0
+    ],
+    "m05_segment_highest_order_value": [
+      0.67,
+      1.0
+    ],
+    "m08_top3_suppliers_balance": [
+      0.67,
+      1.0
+    ]
+  },
+  "regressed": {
+    "h01_revenue_per_region_1996": [
+      0.33,
+      0.0
+    ]
+  },
+  "sign_test_p": 0.0391,
+  "delta_pass^1_ci95_bootstrap": [
+    0.0538,
+    0.3011
+  ]
+}

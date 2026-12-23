@@ -10,6 +10,7 @@ from sql_agent_eval.evaluate import (
     compare_runs,
     grade,
     load_records,
+    paired_bootstrap_ci,
     pass_hat_k,
     reliability,
     results_match,
@@ -132,6 +133,16 @@ def test_submitted_sql_with_stray_brace_is_graded_by_the_query_that_ran(setup):
     assert grade(task, result, db, gold_dir).passed
 
 
+def test_submitted_sql_that_lost_its_closing_quote_is_graded_by_the_query_that_ran(setup):
+    # real v2 output (m06): "... < '1993-04-01" submitted, "... < '1993-04-01'" ran
+    db, gold_dir, task, _ = setup
+    ran = "SELECT count(*) AS c FROM numbers WHERE 'a' < 'b'"
+    result = fake_result(sql=ran[:-1])
+    result.queries = [ran]
+
+    assert grade(task, result, db, gold_dir).passed
+
+
 def test_broken_sql_that_never_ran_is_still_an_error(setup):
     db, gold_dir, task, _ = setup
     result = fake_result(sql="SELECT count(*) AS c FROM numbers}")
@@ -237,3 +248,10 @@ def test_compare_runs_is_paired_by_task():
     assert result["delta_pass^1"] == 0.5
     assert result["improved"] == {"a": [0.0, 1.0]}
     assert result["regressed"] == {}
+
+
+def test_paired_bootstrap_ci():
+    assert paired_bootstrap_ci([]) == (0.0, 0.0)
+    assert paired_bootstrap_ci([0.5] * 10) == (0.5, 0.5)
+    low, high = paired_bootstrap_ci([1.0] * 5 + [0.0] * 25)
+    assert 0.0 < low < 1 / 6 < high < 0.4

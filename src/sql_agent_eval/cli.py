@@ -255,7 +255,11 @@ def compare_cmd(
     console.print(f"{result['n_tasks']} shared tasks")
     console.print(f"before: {result['base']}")
     console.print(f"after:  {result['new']}")
-    console.print(f"delta pass^1: {result['delta_pass^1']:+.0%}")
+    low, high = result["delta_pass^1_ci95_bootstrap"]
+    console.print(
+        f"delta pass^1: {result['delta_pass^1']:+.0%} "
+        f"(95% paired bootstrap CI {low:+.0%} to {high:+.0%})"
+    )
     console.print(f"improved tasks ({len(result['improved'])}): {result['improved']}")
     console.print(f"regressed tasks ({len(result['regressed'])}): {result['regressed']}")
     p = result["sign_test_p"]
