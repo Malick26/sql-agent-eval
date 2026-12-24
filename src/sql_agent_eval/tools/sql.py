@@ -13,7 +13,7 @@ from sqlglot.errors import SqlglotError
 
 from sql_agent_eval.db import DEFAULT_DB_PATH
 
-ROW_LIMIT = 200
+ROW_LIMIT = 0
 QUERY_TIMEOUT_SECONDS = 5.0
 
 
