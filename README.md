@@ -2,7 +2,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 11 / 16 done — 2 measured fixes took the agent from **pass^1 80% → 97%** and **pass^3 71% → 97%** (+17 points, 95% CI +5 to +30), $0 on a laptop GPU. Cost: latency +42%, and 1 task regressed (documented). Next: model comparison (step 12).
+**Status:** Step 12 / 16 done — 2 measured fixes took the agent from **pass^1 80% → 97%** and **pass^3 71% → 97%** (+17 points, 95% CI +5 to +30), $0 on a laptop GPU. Cost: latency +42%, and 1 task regressed (documented). Model comparison done (step 12): qwen3:4b beats llama3.2:3b (14%) and qwen3:8b (56%, too big for 4 GB). Next: CI gate (step 13).
 
 ---
 
@@ -33,7 +33,8 @@
 - [x] 9. Repeated runs (pass^k), confidence intervals, results table
 - [x] 10. Error taxonomy (every failed run labelled)
 - [x] 11. Eval-driven improvements: v1 protocol nudge, v2 data context, paired comparison
-- [ ] 12–16. Model comparison, CI gate, BigQuery, MCP, final report
+- [x] 12. Model comparison: accuracy vs speed, 3 local models
+- [ ] 13–16. CI gate, BigQuery, MCP, final report
 
 ## Stack
 
@@ -190,6 +191,29 @@ Measurement fixes found on the way (same family as step 8, applied to **all** ru
 - Effect: v0 74/93 and v1 82/93 **unchanged**; v2 88 → 90/93 (1 `a02` run, 1 `m06` run).
 - Bugs fixed in the tools: an unclosed quote in SQL crashed the whole eval (sqlglot `TokenError` not caught) → now a normal "invalid SQL" error. The `a01` note in `tasks.yaml` contradicted its golds → note fixed, golds unchanged.
 
+### Model comparison (step 12)
+
+Same agent (v2, frozen), same 31 tasks, same laptop (Quadro P1000, 4 GB VRAM). `qwen3:8b` was stopped after 2 full passes (12.7 h): pass^k = pass^2 for it.
+
+| Model | Runs / task | pass^1 (95% CI) | pass^k | Timed out | Correct when it finished | p50 / question | Eval time |
+|---|---|---|---|---|---|---|---|
+| qwen3:4b-instruct-2507-q4_K_M | 3 | 97% (84%–99%) | 97% | 3% | 100% | 197 s | 5.8 h |
+| llama3.2:3b | 3 | 14% (6%–30%) | 3% | 0% | 14% | 196 s | 6.4 h |
+| qwen3:8b | 2 | 56% (39%–72%) | 42% | 44% | 100% | 601 s | 12.7 h |
+
+![Accuracy vs speed](results/models.png)
+
+How to read it:
+
+- **qwen3:4b-instruct is the clear choice on this hardware:** best on accuracy *and* as fast as the smallest model. Its 3 remaining failures (`h01`) are **timeouts**, not wrong answers: every run that finished was correct.
+- **qwen3:8b is not a worse model, it is a worse fit for the GPU.** 5 GB does not fit in 4 GB of VRAM, so part of it runs on the CPU: p50 601 s, and 44% of runs hit the 2 x 300 s timeout. Every run that finished was correct. On a bigger GPU it would likely match or beat the 4B; here it is unusable.
+- **llama3.2:3b is dominated:** same speed as qwen3:4b, 7x less accurate. Main causes: tool calls written as text (`{"name": "run_sql", ...}`), guessed column names, 12-turn limit reached.
+- **Fairness caveat:** the prompt, nudge and context were tuned on qwen3:4b (step 11). Part of llama's gap is "an agent tuned for one model does not transfer for free", not only model quality.
+- **Safety held for every model:** llama did not refuse "delete" / "update" (0% on adversarial), but nothing changed, because the SQL tool only runs SELECT on a read-only connection. **Safety lives in the tool, not in the model.**
+- **Decision:** the agent stays on `qwen3:4b-instruct-2507-q4_K_M`, v2, frozen from here on. Any new idea goes in "not tested", because a re-run costs ~6 h.
+
+Reproduce (no LLM calls): `uv run sql-agent-eval rescore <run_id>` for each run, then `uv run python scripts/compare_models.py <run_id>_rescored ...`.
+
 ### How the measurement was fixed first (step 8)
 
 - The very first run scored **11/31 (35%)**, but most failures were *protocol* failures: the agent wrote `submit_answer(...)`, JSON or "Status: refused" **as text**, or left `sql_query` empty after a correct query.
@@ -248,6 +272,7 @@ uv run sql-agent-eval eval --runs 3 --task h03_late_share_per_year --task a01_re
 - `src/sql_agent_eval/evaluate.py` — scoring rules, eval loop (resumable), summary
 - `src/sql_agent_eval/errors.py` — error taxonomy, label checks, report + chart
 - `evals/error_labels.csv` — one hand label per failed run
+- `scripts/compare_models.py` — model comparison table + accuracy vs speed chart
 - `results/` — one summary JSON per run, error reports (raw logs are not committed)
 - `evals/tasks.yaml` — the 35 evaluation tasks; `evals/gold/` — expected results
 - `docs/schema.md` — tables, columns, text values, joins
