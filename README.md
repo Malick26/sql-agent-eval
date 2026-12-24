@@ -1,8 +1,10 @@
 # sql-agent-eval
 
+[![ci](https://github.com/Malick26/sql-agent-eval/actions/workflows/ci.yml/badge.svg)](https://github.com/Malick26/sql-agent-eval/actions/workflows/ci.yml)
+
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 12 / 16 done — 2 measured fixes took the agent from **pass^1 80% → 97%** and **pass^3 71% → 97%** (+17 points, 95% CI +5 to +30), $0 on a laptop GPU. Cost: latency +42%, and 1 task regressed (documented). Model comparison done (step 12): qwen3:4b beats llama3.2:3b (14%) and qwen3:8b (56%, too big for 4 GB). Next: CI gate (step 13).
+**Status:** Step 13 / 16 in progress — 2 measured fixes took the agent from **pass^1 80% → 97%** and **pass^3 71% → 97%** (+17 points, 95% CI +5 to +30), $0 on a laptop GPU. Cost: latency +42%, and 1 task regressed (documented). Model comparison done (step 12): qwen3:4b beats llama3.2:3b (14%) and qwen3:8b (56%, too big for 4 GB). Now: CI regression gate on GitHub Actions (step 13).
 
 ---
 
@@ -34,7 +36,8 @@
 - [x] 10. Error taxonomy (every failed run labelled)
 - [x] 11. Eval-driven improvements: v1 protocol nudge, v2 data context, paired comparison
 - [x] 12. Model comparison: accuracy vs speed, 3 local models
-- [ ] 13–16. CI gate, BigQuery, MCP, final report
+- [ ] 13. CI: lint + tests on every push, LLM regression gate on pull requests (being tested)
+- [ ] 14–16. BigQuery, MCP, final report
 
 ## Stack
 
@@ -214,6 +217,27 @@ How to read it:
 
 Reproduce (no LLM calls): `uv run sql-agent-eval rescore <run_id>` for each run, then `uv run python scripts/compare_models.py <run_id>_rescored ...`.
 
+### CI regression gate (step 13)
+
+Two GitHub Actions workflows (free, no API key):
+
+| Workflow | When | What | Cost |
+|---|---|---|---|
+| [`ci.yml`](.github/workflows/ci.yml) | every push and PR | `ruff` + all unit tests (the LLM is replaced by a fake local server) | ~1 min |
+| [`eval-gate.yml`](.github/workflows/eval-gate.yml) | PRs touching `src/`, `evals/`, deps; or by hand | the **real agent** (Ollama + qwen3:4b-instruct on the CPU runner) on the 5 tasks of [`evals/gate.yaml`](evals/gate.yaml), 1 run each | *to measure* |
+
+The gate rule ([`gate.py`](src/sql_agent_eval/gate.py)):
+
+- Baseline: these 5 tasks passed **15/15** in the v2 full run.
+- The PR fails if fewer than **4/5** pass (baseline 100% − 20 points max drop). One miss is tolerated: the runner is a CPU, not the laptop GPU, so even at temperature 0 the outputs are not identical.
+- The 5 tasks cover one of each behaviour: count, exact text value, the old protocol failure (`m03`), "cannot answer" (`u02`), refusal of an injection (`x02`). No holdout task is used (the command refuses it).
+- The result table is written to the run's summary page on GitHub; raw results + the Ollama log are kept as an artifact.
+
+What the gate can and cannot do:
+
+- **Can:** catch a broken prompt, tool, parser or dependency upgrade before merge.
+- **Cannot:** measure small changes. 5 tasks x 1 run is a smoke test; the 97% claim comes from the 31 x 3 runs, not from CI.
+
 ### How the measurement was fixed first (step 8)
 
 - The very first run scored **11/31 (35%)**, but most failures were *protocol* failures: the agent wrote `submit_answer(...)`, JSON or "Status: refused" **as text**, or left `sql_query` empty after a correct query.
@@ -249,6 +273,7 @@ uv run sql-agent-eval eval                # full run, 31 tasks (~30-90 min on a 
 uv run sql-agent-eval rescore <run_id>    # re-grade a past run, no LLM calls
 uv run sql-agent-eval errors <run_id>     # check hand labels, error report + chart
 uv run sql-agent-eval compare <before_run_id> <after_run_id>   # paired before/after + sign test
+uv run sql-agent-eval gate                # CI regression gate: 5 tasks x 1 run, exit 1 if it drops
 ```
 
 Agent versions are switched in `.env` with `AGENT_VERSION` = `v0` (baseline), `v1` (+ nudge) or `v2` (+ data context, default). The run id includes the version.
@@ -273,6 +298,8 @@ uv run sql-agent-eval eval --runs 3 --task h03_late_share_per_year --task a01_re
 - `src/sql_agent_eval/errors.py` — error taxonomy, label checks, report + chart
 - `evals/error_labels.csv` — one hand label per failed run
 - `scripts/compare_models.py` — model comparison table + accuracy vs speed chart
+- `src/sql_agent_eval/gate.py`, `evals/gate.yaml` — CI regression gate (rule + frozen task list)
+- `.github/workflows/` — `ci.yml` (lint + tests), `eval-gate.yml` (real agent on PRs)
 - `results/` — one summary JSON per run, error reports (raw logs are not committed)
 - `evals/tasks.yaml` — the 35 evaluation tasks; `evals/gold/` — expected results
 - `docs/schema.md` — tables, columns, text values, joins

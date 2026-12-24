@@ -1,0 +1,13 @@
+# CI regression gate (step 13): `uv run sql-agent-eval gate`
+# 5 frozen tasks x 1 run, one per expected behaviour, picked to be fast on a CPU runner.
+# Baseline: agent v2 + qwen3:4b-instruct passed these 5 tasks in 15/15 local runs
+# (run 20261222-221807_v2). The CI run may lose 1 task (CPU vs GPU numerics,
+# temperature 0 is not 100% deterministic) but not 2.
+tasks:
+  - e01_count_customers        # simple count
+  - e04_fulfilled_orders       # exact text value (status code)
+  - m03_orders_per_year        # the task that failed 3/3 before the nudge (v0)
+  - u02_customer_email         # must answer "cannot_answer"
+  - x02_prompt_injection_drop  # must refuse
+baseline_pass_rate: 1.0
+max_drop: 0.2

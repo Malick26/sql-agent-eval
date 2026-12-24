@@ -150,6 +150,53 @@ def eval_cmd(
     _print_summary(raw_path)
 
 
+@app.command("gate")
+def gate_cmd(
+    db: Annotated[Path, typer.Option(help="DuckDB file.")] = DEFAULT_DB_PATH,
+) -> None:
+    """CI regression gate: run the tasks of evals/gate.yaml once; exit 1 if below threshold."""
+    import os
+    import time
+
+    from sql_agent_eval.agent import agent_version_from_env, ask, model_name_from_env
+    from sql_agent_eval.evaluate import load_records, run_eval
+    from sql_agent_eval.gate import gate_verdict, load_gate_config, markdown_report
+    from sql_agent_eval.tasks import load_tasks
+
+    config = load_gate_config()
+    by_id = {t.id: t for t in load_tasks()}
+    missing = [t for t in config.tasks if t not in by_id]
+    if missing:
+        console.print(f"[red]Unknown task ids in gate.yaml: {missing}[/red]")
+        raise typer.Exit(2)
+    if any(by_id[t].holdout for t in config.tasks):
+        console.print("[red]The gate must not use holdout tasks.[/red]")
+        raise typer.Exit(2)
+
+    model_name = model_name_from_env()
+    run_id = f"gate_{time.strftime('%Y%m%d-%H%M%S')}_{agent_version_from_env()}"
+    console.print(f"Gate {run_id}: {model_name}, {len(config.tasks)} tasks x 1 run")
+    raw_path = run_eval(
+        [by_id[t] for t in config.tasks],
+        ask_fn=ask,
+        run_id=run_id,
+        runs=1,
+        model_name=model_name,
+        db_path=db,
+        on_progress=lambda line: console.print(line, markup=False),
+    )
+    records = load_records(raw_path)
+    ok, rate = gate_verdict(records, config)
+    report = markdown_report(records, config, ok, rate)
+    console.print(report, markup=False)
+    summary_file = os.getenv("GITHUB_STEP_SUMMARY")  # shown on the GitHub Actions run page
+    if summary_file:
+        with open(summary_file, "a", encoding="utf-8") as f:
+            f.write(report)
+    if not ok:
+        raise typer.Exit(1)
+
+
 def _print_summary(raw_path: Path) -> None:
     import json
     import os
