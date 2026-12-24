@@ -21,6 +21,7 @@ import itertools
 import json
 import math
 import random
+import re
 import statistics
 import time
 from collections.abc import Callable
@@ -40,7 +41,13 @@ REL_TOL = 1e-4
 # ---------------------------------------------------------------- comparing results
 
 
+_NUMERIC_TEXT = re.compile(r"-?\d+(\.\d+)?")
+
+
 def _is_number(value: object) -> bool:
+    if isinstance(value, str):
+        # the SQL tool sends DECIMAL values as text ("235629.00"); gold files store floats
+        return _NUMERIC_TEXT.fullmatch(value.strip()) is not None
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 

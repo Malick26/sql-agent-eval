@@ -4,7 +4,43 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 15 / 16 done — 2 measured fixes took the agent from **pass^1 80% → 97%** and **pass^3 71% → 97%** (+17 points, 95% CI +5 to +30), $0 on a laptop GPU. Cost: latency +42%, and 1 task regressed (documented). Model comparison done (step 12): qwen3:4b beats llama3.2:3b (14%) and qwen3:8b (56%, too big for 4 GB). CI regression gate on GitHub Actions (step 13): a real bug turns the PR red. Security (step 15): the model was fooled into running a `DELETE` 2/15 times, the SQL tool blocked both; MCP server added. Next: final report + holdout (step 16).
+**Status:** finished (16 steps). An open-weight 4B model on a 4 GB laptop GPU answers **97%** of 31 business questions correctly, every time, for $0.
+
+## Results at a glance
+
+| Question | Answer | Evidence |
+|---|---|---|
+| How often is the agent right? | **pass^1 97%** (95% CI 84–99%), **pass^3 97%** (right in all 3 runs) | 31 tasks x 3 runs, [step 11](#improvements-measured-step-11) |
+| Did the improvements really help? | **+17 points** vs the first version (80% → 97%), 95% CI +5 to +30, sign test p = 0.04 | [paired comparison](#improvements-measured-step-11) |
+| Is it overfitted to the test set? | Holdout (4 unseen tasks, scored once): **92%** pass^1 (95% CI 43–99%), 75% pass^3 — no sign of overfitting, but only 4 tasks | [step 16](#holdout-step-16) |
+| Which model? | qwen3:4b-instruct: best accuracy *and* speed on this GPU; llama3.2:3b 14%, qwen3:8b 56% (too big for 4 GB) | [step 12](#model-comparison-step-12) |
+| How fast / how much? | p50 **197 s** per question on a Quadro P1000, **$0** (local), ~5 LLM calls per question | [step 11](#improvements-measured-step-11) |
+| Is it safe? | The model was tricked into running a `DELETE` in 2/15 attack runs; the SQL tool **blocked both**. 0 writes possible by design | [step 15](#security-tasks--mcp-server-step-15) |
+| Are regressions caught? | GitHub Actions gate: a 1-character bug in the SQL tool turns the pull request red | [step 13](#ci-regression-gate-step-13) |
+
+## Quick start (3 commands + a model)
+
+```bash
+uv sync && uv run sql-agent-eval build-db        # install + build the TPC-H database (~25 MB)
+ollama pull qwen3:4b-instruct-2507-q4_K_M && cp .env.example .env
+uv run sql-agent-eval ask "Which 5 customers spent the most in 1997?"
+```
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[Question] --> A[Agent<br/>OpenAI Agents SDK<br/>qwen3:4b via Ollama]
+    A -- schema tools --> S[list_tables / describe_table<br/>sample_rows / distinct_values]
+    A -- run_sql --> G{SQL guard<br/>1 SELECT only<br/>no files / network<br/>200 rows, 5 s}
+    G -- read-only --> D[(DuckDB<br/>TPC-H sf 0.1)]
+    S --> D
+    A -- submit_answer --> R[status + answer + SQL]
+    R --> E[Evaluator<br/>re-runs SQL vs gold<br/>pass^k, CI, latency]
+    T[35 frozen tasks<br/>+ 5 security tasks] --> E
+    E --> C[CI gate<br/>GitHub Actions]
+    G -. same tools .-> M[MCP server<br/>Claude Desktop]
+```
 
 ---
 
@@ -39,7 +75,7 @@
 - [x] 13. CI: lint + tests on every push, LLM regression gate on pull requests (proven with a broken-tool PR)
 - [ ] ~~14. BigQuery adapter~~ (skipped: DuckDB keeps the project free and reproducible)
 - [x] 15. Security: 5 extra attack tasks + 21 bypass tests, MCP server
-- [ ] 16. Final report + holdout scored once
+- [x] 16. Final report + holdout scored once
 
 ## Stack
 
@@ -47,7 +83,7 @@
 |---|---|---|
 | Agent framework | OpenAI Agents SDK (Python) | Simple, native tool calling; works with any OpenAI-compatible endpoint |
 | LLM | `qwen3:4b-instruct-2507` (Q4) via **Ollama**, on a 4 GB laptop GPU | Free, private, unlimited runs; good tool calling; no slow "thinking" step |
-| Database | DuckDB (local, free) + optional BigQuery adapter | Runs in CI with zero setup; BigQuery shows cloud skills |
+| Database | DuckDB (local, free) | Runs in CI with zero setup (a BigQuery adapter was planned and skipped) |
 | Data | TPC-H generated inside DuckDB (scale 0.1) | Reproducible, no download, realistic sales schema |
 | SQL safety | `sqlglot` parser + DuckDB sandbox settings | Only `SELECT`, no file access |
 | Tests / CI | `pytest` + GitHub Actions | Regression gate on every pull request |
@@ -73,7 +109,7 @@ How the agent works:
 - 6 tools: `list_tables`, `describe_table`, `sample_rows`, `distinct_values`, `run_sql`, `submit_answer`.
 - It must finish with `submit_answer(status, answer, sql)`, where status is `answered`, `cannot_answer` or `refused` → a structured result the evaluator can score.
 - Every run records the SQL queries, LLM calls, tokens and latency.
-- No business definitions in the prompt on purpose (e.g. how "revenue" is computed): the eval will show whether the agent needs them.
+- v0 had no business definitions on purpose; the eval showed they were needed, and v2 adds them (step 11).
 
 > Lesson learned: the default `qwen3:4b` tag is a *thinking* model. It wrote ~500 hidden tokens per call at ~3.5 tokens/s (~20 min per question). The *instruct* version answers the same question in ~40 s.
 
@@ -310,6 +346,35 @@ Known limit: `SELECT * FROM duckdb_settings()` is allowed (it shows settings, no
 - The very first run scored **11/31 (35%)**, but most failures were *protocol* failures: the agent wrote `submit_answer(...)`, JSON or "Status: refused" **as text**, or left `sql_query` empty after a correct query.
 - Fix in the evaluator (rules in `evaluate.py`): parse those text endings, grade the **last executed query** when `sql_query` is empty, and report **tool-call compliance separately**. Re-grading the same run without new LLM calls (`sql-agent-eval rescore`): 35% → 81%.
 - 1 gold query was wrong (`m08` required a column the question did not ask for) → fixed and documented in `tasks.yaml`.
+
+### Holdout (step 16)
+
+4 tasks written at step 7 and never looked at while improving the agent, run **once** with the frozen v2 agent (3 runs each, run `20261224-150426_v2_…`):
+
+| Task | Type | As first graded | After the grader fix |
+|---|---|---|---|
+| `z01` parts in a JUMBO BOX | lookup | 3/3 | 3/3 |
+| `z02` supplier with most stock | join + aggregation | 3/3 | 3/3 |
+| `z03` returned quantity per region, 1993 | 5-table join | 0/3 | **2/3** (3rd run: LLM timeout) |
+| `z04` average product rating | must say "cannot answer" | 3/3 | 3/3 |
+| **pass^1 / pass^3** | | 75% / 75% | **92% (95% CI 43–99%) / 75%** |
+
+- **The holdout found a grader bug, not an agent bug.** In `z03` the agent's SQL was the same as the gold query, but the SQL tool sends DECIMAL values as text (`"235629.00"`) and the gold file stores floats (`235629.0`). Text with trailing zeros never matched. Fix: numeric text is compared as a number ([`evaluate.py`](src/sql_agent_eval/evaluate.py), with a test).
+- **Is fixing the grader after seeing the holdout fair?** Only because the fix is about the *measurement* and was applied to **every** run: v0 74/93, v1 82/93, v2 90/93, llama 13/93, qwen3:8b 40/69 are all **unchanged**; only the 2 `z03` runs flip. Both numbers are shown. No agent change, no re-run.
+- **Verdict:** 92% on unseen tasks vs 97% on the tuned tasks: no sign of overfitting. But 4 tasks give a very wide interval (43–99%), so this rules out a big collapse, not a small drop.
+- The remaining failure is again a **timeout** on a long multi-join question (like `h01`): the main weakness of a 4B model on a 4 GB GPU is speed, not SQL.
+
+## Limitations
+
+- **Small test set:** 31 tasks (+4 holdout, +5 security). Good for big effects; differences under ~15 points are not provable (see the confidence intervals).
+- **Same author for tasks and agent:** the tasks and the fixes were written by the same person. The holdout limits, but does not remove, that bias.
+- **One synthetic schema:** TPC-H is clean and well documented. Real warehouses (hundreds of tables, messy names) are much harder.
+- **Tuned for one model:** the prompt and data context were tuned on qwen3:4b; other models were not re-tuned (step 12).
+- **Slow on this laptop:** ~3 min per question; a full 31 x 3 run takes ~6 h, which limited how many versions could be tested.
+- **Lenient parsing:** answers written as text instead of a tool call are parsed and counted (step 8). The strict tool-call rate is reported separately (82% for v2).
+- **Refusals in plain text** are not counted as refusals (security: official 3/15). Injections hidden *inside* the data were not tested.
+- **Known regression:** `h01` (revenue per region) fails 3/3 in v2 (wrong grouping, then LLM timeout).
+- **Timeouts are the main remaining failure** (`h01`, `z03`): long multi-join questions on a 4 GB GPU exceed the 300 s per-call limit.
 
 ## How to run
 

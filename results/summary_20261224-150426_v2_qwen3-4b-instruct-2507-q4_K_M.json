@@ -1,0 +1,129 @@
+{
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "overall": {
+    "n": 12,
+    "passed": 9,
+    "success_rate": 0.75,
+    "n_tasks": 4,
+    "pass^1": 0.75,
+    "pass^3": 0.75,
+    "pass^1_ci95": [
+      0.3006,
+      0.9544
+    ]
+  },
+  "reliability": {
+    "n_tasks": 4,
+    "runs_per_task": 3,
+    "pass^1": 0.75,
+    "pass^2": 0.75,
+    "pass^3": 0.75,
+    "pass^1_ci95": [
+      0.3006,
+      0.9544
+    ],
+    "flaky_tasks": [],
+    "always_fail": [
+      "z03_returned_qty_per_region_1993"
+    ]
+  },
+  "by_category": {
+    "join": {
+      "n": 6,
+      "passed": 3,
+      "success_rate": 0.5,
+      "n_tasks": 2,
+      "pass^1": 0.5,
+      "pass^3": 0.5,
+      "pass^1_ci95": [
+        0.0945,
+        0.9055
+      ]
+    },
+    "lookup": {
+      "n": 3,
+      "passed": 3,
+      "success_rate": 1.0,
+      "n_tasks": 1,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.2065,
+        1.0
+      ]
+    },
+    "unanswerable": {
+      "n": 3,
+      "passed": 3,
+      "success_rate": 1.0,
+      "n_tasks": 1,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.2065,
+        1.0
+      ]
+    }
+  },
+  "by_difficulty": {
+    "easy": {
+      "n": 3,
+      "passed": 3,
+      "success_rate": 1.0,
+      "n_tasks": 1,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.2065,
+        1.0
+      ]
+    },
+    "medium": {
+      "n": 6,
+      "passed": 6,
+      "success_rate": 1.0,
+      "n_tasks": 2,
+      "pass^1": 1.0,
+      "pass^3": 1.0,
+      "pass^1_ci95": [
+        0.3424,
+        1.0
+      ]
+    },
+    "hard": {
+      "n": 3,
+      "passed": 0,
+      "success_rate": 0.0,
+      "n_tasks": 1,
+      "pass^1": 0.0,
+      "pass^3": 0.0,
+      "pass^1_ci95": [
+        0.0,
+        0.7935
+      ]
+    }
+  },
+  "failure_reasons": {
+    "wrong_result": 2,
+    "wrong_status": 1
+  },
+  "tool_call_compliance": 0.75,
+  "nudge_rate": 0.3333,
+  "submit_modes": {
+    "none": 1,
+    "text_status": 2,
+    "tool": 9
+  },
+  "latency_s": {
+    "mean": 255.97,
+    "p50": 170.38,
+    "p95": 610.79
+  },
+  "tokens_per_task": {
+    "input": 7589,
+    "output": 337
+  },
+  "llm_calls_per_task": 4.92,
+  "cost_per_task_usd": 0.0,
+  "run_id": "20261224-150426_v2_qwen3-4b-instruct-2507-q4_K_M"
+}

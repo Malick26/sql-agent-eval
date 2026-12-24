@@ -26,8 +26,8 @@ jobs:
       OLLAMA_MODELS: /home/runner/.ollama/models
       OLLAMA_CONTEXT_LENGTH: "8192" # same as on the laptop
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - name: Install dependencies
@@ -38,7 +38,7 @@ jobs:
           curl -fsSL https://ollama.com/install.sh | sh
           sudo systemctl stop ollama || true   # we start our own server below
       - name: Cache the model (~2.5 GB)
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: /home/runner/.ollama/models
           key: ollama-${{ env.AGENT_MODEL }}
@@ -57,7 +57,7 @@ jobs:
 
       - name: Keep the raw results and the Ollama log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: eval-gate-results
           path: |

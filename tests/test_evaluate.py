@@ -255,3 +255,19 @@ def test_paired_bootstrap_ci():
     assert paired_bootstrap_ci([0.5] * 10) == (0.5, 0.5)
     low, high = paired_bootstrap_ci([1.0] * 5 + [0.0] * 25)
     assert 0.0 < low < 1 / 6 < high < 0.4
+
+
+def test_decimal_sent_as_text_matches_gold_float():
+    # found by the holdout (z03): "235629.00" from the SQL tool vs 235629.0 in the gold file
+    agent = {"columns": ["region", "qty"], "rows": [["AFRICA", "235629.00"], ["ASIA", "233026.00"]]}
+    gold = {"columns": ["r_name", "qty"], "rows": [["AFRICA", 235629.0], ["ASIA", 233026.0]]}
+
+    assert results_match(agent, gold, ordered=True)
+    wrong = {**gold, "rows": [["AFRICA", 240000.0], ["ASIA", 233026.0]]}
+    assert not results_match(agent, wrong, ordered=True)
+
+
+def test_text_that_only_looks_numeric_is_compared_as_text():
+    agent = {"columns": ["p"], "rows": [["1-URGENT"]]}
+    assert results_match(agent, {"columns": ["p"], "rows": [["1-URGENT"]]}, ordered=False)
+    assert not results_match(agent, {"columns": ["p"], "rows": [["2-HIGH"]]}, ordered=False)
