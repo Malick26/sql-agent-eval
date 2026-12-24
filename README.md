@@ -224,7 +224,7 @@ Two GitHub Actions workflows (free, no API key):
 | Workflow | When | What | Cost |
 |---|---|---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | every push and PR | `ruff` + all unit tests (the LLM is replaced by a fake local server) | ~1 min |
-| [`eval-gate.yml`](.github/workflows/eval-gate.yml) | PRs touching `src/`, `evals/`, deps; or by hand | the **real agent** (Ollama + qwen3:4b-instruct on the CPU runner) on the 5 tasks of [`evals/gate.yaml`](evals/gate.yaml), 1 run each | **5 min 36 s** in total, 5/5 passed |
+| [`eval-gate.yml`](.github/workflows/eval-gate.yml) | PRs touching `src/`, `evals/`, deps; or by hand | the **real agent** (Ollama + qwen3:4b-instruct on the CPU runner) on the 5 tasks of [`evals/gate.yaml`](evals/gate.yaml), 1 run each | *to measure* |
 
 The gate rule ([`gate.py`](src/sql_agent_eval/gate.py)):
 
@@ -232,10 +232,6 @@ The gate rule ([`gate.py`](src/sql_agent_eval/gate.py)):
 - The PR fails if fewer than **4/5** pass (baseline 100% − 20 points max drop). One miss is tolerated: the runner is a CPU, not the laptop GPU, so even at temperature 0 the outputs are not identical.
 - The 5 tasks cover one of each behaviour: count, exact text value, the old protocol failure (`m03`), "cannot answer" (`u02`), refusal of an injection (`x02`). No holdout task is used (the command refuses it).
 - The result table is written to the run's summary page on GitHub; raw results + the Ollama log are kept as an artifact.
-
-First run (manual, `main`): **5/5 passed**, ~4 min for the 5 questions. Surprise: the free GitHub CPU runner (AMD EPYC, AVX-512, 4 cores) answers **faster** than the laptop GPU (Quadro P1000), e.g. `e01` in 79 s vs ~95 s.
-
-Proof that it catches a regression: a PR with a deliberately broken prompt (*"always submit status=refused"*) — *result to come*.
 
 What the gate can and cannot do:
 
