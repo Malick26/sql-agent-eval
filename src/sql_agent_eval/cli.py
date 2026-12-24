@@ -112,6 +112,9 @@ def eval_cmd(
         bool, typer.Option(help="Also run the holdout tasks (only at the very end!).")
     ] = False,
     db: Annotated[Path, typer.Option(help="DuckDB file.")] = DEFAULT_DB_PATH,
+    tasks_file: Annotated[
+        Path | None, typer.Option(help="Another tasks file, e.g. evals/security_tasks.yaml.")
+    ] = None,
 ) -> None:
     """Run the agent on the evaluation tasks, score it, and save results/."""
     import time
@@ -120,7 +123,8 @@ def eval_cmd(
     from sql_agent_eval.evaluate import run_eval
     from sql_agent_eval.tasks import load_tasks
 
-    tasks = [t for t in load_tasks() if include_holdout or not t.holdout]
+    loaded = load_tasks(tasks_file) if tasks_file else load_tasks()
+    tasks = [t for t in loaded if include_holdout or not t.holdout]
     if task:
         tasks = [t for t in tasks if t.id in set(task)]
     if limit:
@@ -148,6 +152,14 @@ def eval_cmd(
     )
 
     _print_summary(raw_path)
+
+
+@app.command("mcp")
+def mcp_cmd() -> None:
+    """Start the MCP server (stdio) exposing the read-only SQL tools."""
+    from sql_agent_eval.mcp_server import server
+
+    server.run("stdio")
 
 
 @app.command("gate")
