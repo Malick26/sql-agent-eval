@@ -1,0 +1,65 @@
+# Pull requests that touch the agent or the evals: run the real agent (local LLM via Ollama,
+# CPU only) on the 5 tasks of evals/gate.yaml. The PR goes red if the pass rate drops.
+name: eval-gate
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "evals/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/eval-gate.yml"
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      AGENT_MODEL: qwen3:4b-instruct-2507-q4_K_M
+      AGENT_VERSION: v2
+      AGENT_TEMPERATURE: "0"
+      LLM_BASE_URL: http://localhost:11434/v1
+      LLM_API_KEY: ollama
+      LLM_TIMEOUT_S: "900" # CPU runner: much slower than the laptop GPU
+      OLLAMA_MODELS: /home/runner/.ollama/models
+      OLLAMA_CONTEXT_LENGTH: "8192" # same as on the laptop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true   # we start our own server below
+      - name: Cache the model (~2.5 GB)
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.ollama/models
+          key: ollama-${{ env.AGENT_MODEL }}
+      - name: Start Ollama and pull the model
+        run: |
+          nohup ollama serve > ollama.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:11434/api/version && break; sleep 1; done
+          ollama pull "$AGENT_MODEL"
+
+      - name: Build the database and the gold results
+        run: |
+          uv run sql-agent-eval build-db
+          uv run sql-agent-eval build-gold
+      - name: Eval gate
+        run: uv run sql-agent-eval gate
+
+      - name: Keep the raw results and the Ollama log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-gate-results
+          path: |
+            results/raw/gate_*.jsonl
+            ollama.log
