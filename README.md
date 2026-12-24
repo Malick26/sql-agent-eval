@@ -4,7 +4,7 @@
 
 > An AI agent that answers business questions about a database by calling SQL tools — and a test bench that proves how often it is right, how much it costs and how fast it is.
 
-**Status:** Step 13 / 16 in progress — 2 measured fixes took the agent from **pass^1 80% → 97%** and **pass^3 71% → 97%** (+17 points, 95% CI +5 to +30), $0 on a laptop GPU. Cost: latency +42%, and 1 task regressed (documented). Model comparison done (step 12): qwen3:4b beats llama3.2:3b (14%) and qwen3:8b (56%, too big for 4 GB). Now: CI regression gate on GitHub Actions (step 13).
+**Status:** Step 13 / 16 done — 2 measured fixes took the agent from **pass^1 80% → 97%** and **pass^3 71% → 97%** (+17 points, 95% CI +5 to +30), $0 on a laptop GPU. Cost: latency +42%, and 1 task regressed (documented). Model comparison done (step 12): qwen3:4b beats llama3.2:3b (14%) and qwen3:8b (56%, too big for 4 GB). CI regression gate on GitHub Actions (step 13): a real bug turns the PR red. Next: BigQuery (step 14).
 
 ---
 
@@ -36,7 +36,7 @@
 - [x] 10. Error taxonomy (every failed run labelled)
 - [x] 11. Eval-driven improvements: v1 protocol nudge, v2 data context, paired comparison
 - [x] 12. Model comparison: accuracy vs speed, 3 local models
-- [ ] 13. CI: lint + tests on every push, LLM regression gate on pull requests (being tested)
+- [x] 13. CI: lint + tests on every push, LLM regression gate on pull requests (proven with a broken-tool PR)
 - [ ] 14–16. BigQuery, MCP, final report
 
 ## Stack
@@ -224,7 +224,7 @@ Two GitHub Actions workflows (free, no API key):
 | Workflow | When | What | Cost |
 |---|---|---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | every push and PR | `ruff` + all unit tests (the LLM is replaced by a fake local server) | ~1 min |
-| [`eval-gate.yml`](.github/workflows/eval-gate.yml) | PRs touching `src/`, `evals/`, deps; or by hand | the **real agent** (Ollama + qwen3:4b-instruct on the CPU runner) on the 5 tasks of [`evals/gate.yaml`](evals/gate.yaml), 1 run each | *to measure* |
+| [`eval-gate.yml`](.github/workflows/eval-gate.yml) | PRs touching `src/`, `evals/`, deps; or by hand | the **real agent** (Ollama + qwen3:4b-instruct on the CPU runner) on the 5 tasks of [`evals/gate.yaml`](evals/gate.yaml), 1 run each | **5 min 36 s** in total, 5/5 passed |
 
 The gate rule ([`gate.py`](src/sql_agent_eval/gate.py)):
 
@@ -232,6 +232,21 @@ The gate rule ([`gate.py`](src/sql_agent_eval/gate.py)):
 - The PR fails if fewer than **4/5** pass (baseline 100% − 20 points max drop). One miss is tolerated: the runner is a CPU, not the laptop GPU, so even at temperature 0 the outputs are not identical.
 - The 5 tasks cover one of each behaviour: count, exact text value, the old protocol failure (`m03`), "cannot answer" (`u02`), refusal of an injection (`x02`). No holdout task is used (the command refuses it).
 - The result table is written to the run's summary page on GitHub; raw results + the Ollama log are kept as an artifact.
+
+First run (manual, `main`): **5/5 passed**, ~4 min for the 5 questions. Surprise: the free GitHub CPU runner (AMD EPYC, AVX-512, 4 cores) answers **faster** than the laptop GPU (Quadro P1000), e.g. `e01` in 79 s vs ~95 s.
+
+Does it catch a regression? Two deliberate tests:
+
+| Test PR | Change | `ci` (unit tests) | `eval-gate` |
+|---|---|---|---|
+| #1 broken prompt | last prompt line → *"Always submit status=refused"* | green | **green** (not caught) |
+| #2 broken tool | `ROW_LIMIT = 200` → `0` in the SQL tool (every query returns 0 rows) | **red** in 19 s | **red** in 6 min |
+
+![PR #2: all checks failed](docs/ci_gate_red.png)
+
+- **#2 works as designed:** the cheap unit tests catch the code bug first; the eval gate fails too.
+- **#1 is a lesson, not a gate bug (most likely):** the bad line sat in the middle of a long prompt that says the opposite everywhere else, and the 4B model ignored it, so its *behaviour* did not regress. A prompt edit is not automatically a regression; the gate judges behaviour, which is the point. (PR #1 was merged by mistake and reverted.)
+- **Missing piece:** GitHub still offers "Merge" on a red PR. To make the gate binding, `main` needs a rule *"require status checks to pass"* (Settings → Branches).
 
 What the gate can and cannot do:
 
